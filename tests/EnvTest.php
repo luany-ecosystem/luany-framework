@@ -122,4 +122,26 @@ class EnvTest extends TestCase
         Env::load('/tmp');
         $this->assertTrue(true);
     }
+
+    public function test_real_environment_wins_even_when_only_getenv_sees_it(): void
+    {
+        // The web server SAPIs with variables_order=GPCS: the process
+        // environment is visible to getenv() only, not in $_SERVER / $_ENV.
+        $dir = sys_get_temp_dir() . '/luany_env_' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        file_put_contents($dir . '/.env', "LUANY_TEST_REAL=from-file\nLUANY_TEST_FILE_ONLY=file\n");
+        putenv('LUANY_TEST_REAL=from-process');
+        unset($_SERVER['LUANY_TEST_REAL'], $_ENV['LUANY_TEST_REAL']);
+
+        try {
+            Env::load($dir);
+
+            $this->assertSame('from-process', Env::get('LUANY_TEST_REAL'));
+            $this->assertSame('file', Env::get('LUANY_TEST_FILE_ONLY'));
+        } finally {
+            putenv('LUANY_TEST_REAL');
+            unset($_SERVER['LUANY_TEST_REAL'], $_ENV['LUANY_TEST_REAL'], $_SERVER['LUANY_TEST_FILE_ONLY'], $_ENV['LUANY_TEST_FILE_ONLY']);
+            exec('rm -rf ' . escapeshellarg($dir));
+        }
+    }
 }
