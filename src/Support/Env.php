@@ -5,7 +5,9 @@ namespace Luany\Framework\Support;
 use Dotenv\Dotenv;
 use Dotenv\Loader\Loader;
 use Dotenv\Parser\Parser;
+use Dotenv\Repository\Adapter\PutenvAdapter;
 use Dotenv\Repository\RepositoryBuilder;
+use Dotenv\Repository\RepositoryInterface;
 use Dotenv\Store\StringStore;
 
 /**
@@ -45,7 +47,7 @@ class Env
 
         $dir = rtrim($basePath, '/\\');
         if (file_exists($dir . DIRECTORY_SEPARATOR . '.env')) {
-            Dotenv::createImmutable($dir)->safeLoad();
+            Dotenv::create(self::repository(), $dir)->safeLoad();
         } elseif (($encrypted = self::encryptedFile($dir)) !== null) {
             self::loadEncrypted($dir, ...$encrypted);
         }
@@ -93,8 +95,22 @@ class Env
 
         $plain = EnvironmentCipher::decrypt((string) file_get_contents($basePath . DIRECTORY_SEPARATOR . $file), $key, $environment);
 
-        $repository = RepositoryBuilder::createWithDefaultAdapters()->immutable()->make();
-        (new Dotenv(new StringStore($plain), new Parser(), new Loader(), $repository))->load();
+        (new Dotenv(new StringStore($plain), new Parser(), new Loader(), self::repository()))->load();
+    }
+
+    /**
+     * Immutable: a variable already in the real environment is never replaced
+     * by the file. getenv() is read too, because under the web server SAPIs
+     * (php -S, php-fpm with clear_env=no) and with variables_order=GPCS the
+     * process environment is not in $_SERVER or $_ENV — without it, the .env
+     * value won over the real one on the web while the CLI kept the real one.
+     */
+    private static function repository(): RepositoryInterface
+    {
+        return RepositoryBuilder::createWithDefaultAdapters()
+            ->addReader(PutenvAdapter::class)
+            ->immutable()
+            ->make();
     }
 
     /**
