@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.14.1] — 2026-12-12
 
 ### Fixed
 - **Real environment variables lost to `.env` on the web server.** With a `.env` present, a variable set in the process environment (Docker, `php -S`, php-fpm with `clear_env=no`) was replaced by the file's value in web requests, while the CLI kept the real one — `variables_order=GPCS` keeps the process environment out of `$_SERVER`/`$_ENV`, and only those were checked. `Env::load()` now also reads `getenv()`, so the real environment wins everywhere, as documented. Applies to `.env` and to the encrypted files.
