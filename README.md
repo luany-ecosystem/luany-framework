@@ -1,8 +1,11 @@
 # luany/framework
 
+[![Packagist](https://img.shields.io/packagist/v/luany/framework)](https://packagist.org/packages/luany/framework) [![CI](https://github.com/luany-ecosystem/luany-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/luany-ecosystem/luany-framework/actions/workflows/ci.yml) [![PHP](https://img.shields.io/packagist/dependency-v/luany/framework/php)](https://packagist.org/packages/luany/framework) [![License](https://img.shields.io/packagist/l/luany/framework)](LICENSE)
+
+**Documentation:** [docs.luany.dev](https://docs.luany.dev) (English · Português)
+
 **Application framework for Luany. IoC container, HTTP kernel, sessions, validation, config, CSRF, i18n.**
 
-**Version**: v1.0.0 &nbsp;|&nbsp; **PHP**: >= 8.2 &nbsp;|&nbsp; **License**: MIT
 **Author**: António Ambrósio Ngola &nbsp;|&nbsp; **Org**: [luany-ecosystem](https://github.com/luany-ecosystem)
 
 ---
