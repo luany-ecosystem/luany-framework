@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.16.0] — 2026-12-27
 
 **Worker mode** (Luany_Performance_v1 P3): the application boots once per process and serves many requests, with a test that proves nothing from one visitor reaches the next. On the public benchmark, worker mode serves about 5 250 / 3 870 / 2 760 req/s (json / db / view) against 961 / 729 / 596 for 1.14, with sessions, login and flash messages correct.
 
