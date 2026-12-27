@@ -26,12 +26,67 @@ class Config
     /** @var array<string, mixed> */
     private array $items = [];
 
+    private bool $cached = false;
+
     /**
      * @param string $configPath Absolute path to the config directory
      */
-    public function __construct(string $configPath)
+    public function __construct(string $configPath, ?string $cacheFile = null)
     {
+        if ($cacheFile !== null && $this->loadCache($configPath, $cacheFile)) {
+            return;
+        }
         $this->loadFrom($configPath);
+    }
+
+    /**
+     * Whether the items came from the cache written by `luany optimize`.
+     */
+    public function isCached(): bool
+    {
+        return $this->cached;
+    }
+
+    /**
+     * Load every file in $configPath and write them to $cacheFile.
+     *
+     * @return int number of config files cached
+     * @throws \InvalidArgumentException a value cannot be cached (closure, object)
+     * @throws \RuntimeException         the file cannot be written
+     */
+    public static function writeCache(string $configPath, string $cacheFile): int
+    {
+        $items = (new self($configPath))->all();
+        ArrayCache::write($cacheFile, $items);
+
+        return count($items);
+    }
+
+    /**
+     * Use $cacheFile when it exists and is newer than config/ and .env.
+     * Dates are not compared when the cache says app.env is production.
+     */
+    private function loadCache(string $configPath, string $cacheFile): bool
+    {
+        $items = ArrayCache::read($cacheFile);
+        if ($items === null) {
+            return false;
+        }
+
+        $environment = is_array($items['app'] ?? null) ? strtolower((string) ($items['app']['env'] ?? '')) : '';
+        if ($environment !== 'production') {
+            $path    = rtrim($configPath, '/\\');
+            $sources = glob($path . DIRECTORY_SEPARATOR . '*.php') ?: [];
+            $sources[] = dirname($path) . DIRECTORY_SEPARATOR . '.env';
+            if (!ArrayCache::isFresh($cacheFile, $sources)) {
+                return false;
+            }
+        }
+
+        $this->items  = $items;
+        $this->cached = true;
+
+        return true;
     }
 
     /**

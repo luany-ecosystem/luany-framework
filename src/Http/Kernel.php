@@ -93,6 +93,12 @@ class Kernel implements KernelInterface
      */
     protected string $routeCacheFile = 'storage/cache/routes.php';
 
+    /**
+     * Config cache written by `luany optimize`, relative to the base path.
+     * Set to '' to never read it.
+     */
+    protected string $configCacheFile = 'storage/cache/config.php';
+
     private bool $booted = false;
 
     /** PSR-15 middleware interface and luany/core's adapter (core 1.3+), referenced by name. */
@@ -424,7 +430,7 @@ class Kernel implements KernelInterface
     private function registerConfig(): void
     {
         $this->registerDefault('config', Config::class, function (Application $app) {
-            return new Config($app->configPath());
+            return new Config($app->configPath(), $this->configCachePath());
         });
     }
 
@@ -465,7 +471,8 @@ class Kernel implements KernelInterface
             $savePath = $options['save_path'] ?? $app->storagePath('sessions');
 
             $session = new FileSession(is_string($savePath) ? $savePath : $app->storagePath('sessions'), $options);
-            $session->start();
+            // Started on first use: requests that never touch the session cost no file and no cookie.
+            $session->startLazily();
             return $session;
         });
     }
@@ -829,7 +836,12 @@ class Kernel implements KernelInterface
      *   Route::cache($kernel->routeCachePath());
      * Delete it (Route::clearCache()) whenever routes change.
      */
-    public function routeCachePath(): ?string
+    public function configCachePath(): ?string
+    {
+        return $this->configCacheFile === '' ? null : $this->app->basePath($this->configCacheFile);
+    }
+
+        public function routeCachePath(): ?string
     {
         return $this->routeCacheFile === '' ? null : $this->app->basePath($this->routeCacheFile);
     }
