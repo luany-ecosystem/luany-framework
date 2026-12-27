@@ -10,6 +10,10 @@ use Luany\Core\Middleware\MiddlewareInterface;
 use Luany\Core\Middleware\Pipeline;
 use Luany\Core\Routing\Route;
 use Luany\Framework\Application;
+use Luany\Framework\Cache\FilePageStore;
+use Luany\Framework\Cache\PageCache;
+use Luany\Framework\Cache\QueryRecorder;
+use Luany\Framework\Http\Middleware\LocaleMiddleware;
 use Luany\Framework\Container\MissingModelException;
 use Luany\Framework\Contracts\KernelInterface;
 use Luany\Framework\Contracts\SessionInterface;
@@ -101,6 +105,9 @@ class Kernel implements KernelInterface
 
     private bool $booted = false;
 
+    /** Whether any route uses the page cache (known once the routes are loaded). */
+    private ?bool $hasCachedRoutes = null;
+
     /** PSR-15 middleware interface and luany/core's adapter (core 1.3+), referenced by name. */
     private const PSR15_MIDDLEWARE = 'Psr\\Http\\Server\\MiddlewareInterface';
     private const PSR15_ADAPTER    = 'Luany\\Core\\Psr\\Psr15Middleware';
@@ -125,6 +132,7 @@ class Kernel implements KernelInterface
         $this->registerLogger();
         $this->registerMail();
         $this->registerResolver();
+        $this->registerPageCache();
         $this->loadRoutes();
         $this->app->bootProviders();
         $this->configurePresenceVerifier(); // after providers: they may bind 'db' or set their own
@@ -138,6 +146,42 @@ class Kernel implements KernelInterface
             $this->boot();
         }
 
+        // Only routes marked ->cache() pay for the page cache; apps without one pay nothing.
+        $pages = $this->pageCache();
+        if ($pages === null
+            || !($this->hasCachedRoutes ??= Route::router()->hasCachedRoutes())
+            || (Route::router()->match($request)['cache'] ?? null) === null) {
+            return $this->dispatch($request);
+        }
+
+        $cached = $pages->lookup($request);
+        if ($cached !== null) {
+            return $cached;
+        }
+
+        $pages->begin($request);
+        $response = $this->dispatch($request);
+
+        return $pages->finish($request, $response, $this->untrackedDatabase($pages));
+    }
+
+    /**
+     * The page cache, unless it is turned off (PAGE_CACHE=false or
+     * config('cache.pages.enabled') false).
+     */
+    public function pageCache(): ?PageCache
+    {
+        if (!$this->app->has('page_cache')) {
+            return null;
+        }
+        $pages = $this->app->make('page_cache');
+
+        return $pages instanceof PageCache ? $pages : null;
+    }
+
+    /** Run the global middleware and the router. */
+    private function dispatch(Request $request): Response
+    {
         try {
             if (empty($this->middleware)) {
                 return Route::handle($request);
@@ -339,6 +383,24 @@ class Kernel implements KernelInterface
         if ($error !== null) {
             throw $error;
         }
+    }
+
+    /**
+     * Why the database reads of this request could not be recorded, or null
+     * when they were (or there were none).
+     */
+    private function untrackedDatabase(PageCache $pages): ?string
+    {
+        $connection = $this->resolvedInstance('connection');
+        if ($connection === null) {
+            return $this->resolvedInstance('db') instanceof \PDO ? 'raw PDO connection is not observed' : null;
+        }
+        if (!$connection instanceof \Luany\Database\Connection || $pages->recorder() === null
+            || $connection->observer() !== $pages->recorder()) {
+            return 'database connection is not observed';
+        }
+
+        return null;
     }
 
     /**
@@ -855,6 +917,126 @@ class Kernel implements KernelInterface
     }
 
     /**
+     * Automatic page cache (routes with ->cache(ttl: …)).
+     *
+     * Settings (config/cache.php first, then .env):
+     *   enabled  cache.pages.enabled  | PAGE_CACHE         (default true)
+     *   path     cache.pages.path     | PAGE_CACHE_PATH    (default storage/cache/pages)
+     *   max_mb   cache.pages.max_mb   | PAGE_CACHE_MAX_MB  (default 256)
+     *
+     * It stays on by default even when no route is cached: then it only
+     * records writes, so that turning on ->cache() later never serves pages
+     * made stale by writes it did not see.
+     */
+    private function registerPageCache(): void
+    {
+        $config = $this->app->make('config');
+        $get = fn (string $key, string $env, mixed $default): mixed => ($config instanceof Config ? $config->get($key) : null) ?? env($env, $default);
+
+        $enabled = filter_var($get('cache.pages.enabled', 'PAGE_CACHE', true), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        if ($enabled === false) {
+            return;
+        }
+
+        $this->registerDefault('page_cache', PageCache::class, function (Application $app) use ($get): PageCache {
+            $path = (string) $get('cache.pages.path', 'PAGE_CACHE_PATH', '');
+            $path = $path === '' ? $app->storagePath('cache/pages')
+                : (str_starts_with($path, '/') || preg_match('#^[A-Za-z]:[\\\\/]#', $path) ? $path : $app->basePath($path));
+            $store = new FilePageStore($path, max(1, (int) $get('cache.pages.max_mb', 'PAGE_CACHE_MAX_MB', 256)) * 1024 * 1024);
+
+            $recorder = interface_exists(\Luany\Database\QueryObserver::class) ? new QueryRecorder($store) : null;
+            [$locale, , $supported] = $this->localeSettings($app);
+
+            return new PageCache(
+                $store,
+                $recorder,
+                static fn (Request $request): string => LocaleMiddleware::resolve($request, $supported, $locale),
+                $this->isDebug(),
+                fn (): ?string => $this->personalSession(),
+                static function () use ($app): ?CsrfToken {
+                    $csrf = $app->has('csrf') ? $app->make('csrf') : null;
+                    return $csrf instanceof CsrfToken ? $csrf : null;
+                },
+                $this->sessionCookieName($app),
+            );
+        });
+
+        // Every write through the app's Connection invalidates what it changed.
+        if (interface_exists(\Luany\Database\QueryObserver::class)) {
+            $this->app->afterResolving('connection', function (mixed $connection, Application $app): void {
+                $pages = $app->make('page_cache');
+                if ($connection instanceof \Luany\Database\Connection && $pages instanceof PageCache && $pages->recorder() !== null) {
+                    $connection->observe($pages->recorder());
+                }
+            });
+        }
+    }
+
+    /**
+     * Why this visitor's session makes their page personal, or null when it
+     * holds nothing but the CSRF token, or there is none. Without an open
+     * session or the session cookie, nothing is read and nothing is created.
+     */
+    private function personalSession(): ?string
+    {
+        if (!$this->app->has('session')) {
+            return null;
+        }
+        $session = $this->resolvedInstance('session');
+        $open = $session instanceof FileSession ? $session->isStarted() : $session !== null;
+        if (!$open && !isset($_COOKIE[$this->sessionCookieName($this->app)])) {
+            return null;
+        }
+        $session ??= $this->app->make('session');
+        if (!$session instanceof SessionInterface) {
+            return null;
+        }
+
+        $data = $session->all();
+        unset($data[CsrfToken::SESSION_KEY]);
+
+        return $data === [] ? null : 'session holds data';
+    }
+
+    private function sessionCookieName(Application $app): string
+    {
+        $session = $app->has('session') ? $app->make('session') : null;
+        if ($session instanceof FileSession) {
+            $name = (string) ($session->getOptions()['name'] ?? '');
+            if ($name !== '') {
+                return $name;
+            }
+        }
+
+        return (string) (session_name() ?: 'PHPSESSID');
+    }
+
+    /**
+     * locale, fallback and supported locales, from config/app.php then .env.
+     *
+     * @return array{0: string, 1: string, 2: array<int, string>}
+     */
+    private function localeSettings(Application $app): array
+    {
+        $config = $app->make('config');
+        $get = fn (string $key, mixed $default) => $config instanceof Config ? $config->get($key, $default) : $default;
+
+        $locale   = (string) $get('app.locale', env('APP_LOCALE', 'en'));
+        $fallback = (string) $get('app.fallback_locale', env('APP_FALLBACK_LOCALE', 'en'));
+
+        $supported = $get('app.supported_locales', env('APP_SUPPORTED_LOCALES'));
+        if (is_string($supported)) {
+            $supported = array_map('trim', explode(',', $supported));
+        }
+        if (!is_array($supported) || $supported === []) {
+            $supported = [$locale, $fallback];
+        }
+        $supported = array_values(array_unique(array_filter(array_map('strval', $supported), fn ($l) => $l !== '')));
+
+        return [$locale, $fallback, $supported];
+    }
+
+    /**
      * Default translator — lang/{locale}.php files.
      *
      * Settings (config/app.php first, then .env):
@@ -866,20 +1048,7 @@ class Kernel implements KernelInterface
     private function registerTranslator(): void
     {
         $this->registerDefault('translator', Translator::class, function (Application $app) {
-            $config = $app->make('config');
-            $get = fn (string $key, mixed $default) => $config instanceof Config ? $config->get($key, $default) : $default;
-
-            $locale   = (string) $get('app.locale', env('APP_LOCALE', 'en'));
-            $fallback = (string) $get('app.fallback_locale', env('APP_FALLBACK_LOCALE', 'en'));
-
-            $supported = $get('app.supported_locales', env('APP_SUPPORTED_LOCALES'));
-            if (is_string($supported)) {
-                $supported = array_map('trim', explode(',', $supported));
-            }
-            if (!is_array($supported) || $supported === []) {
-                $supported = [$locale, $fallback];
-            }
-            $supported = array_values(array_unique(array_filter(array_map('strval', $supported), fn ($l) => $l !== '')));
+            [$locale, $fallback, $supported] = $this->localeSettings($app);
 
             // The framework's own tables (validation messages in pt, pt_BR) sit
             // under the app's lang/ files, which override them.

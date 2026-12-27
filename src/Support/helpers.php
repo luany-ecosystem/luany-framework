@@ -164,6 +164,26 @@ if (!function_exists('config')) {
     }
 }
 
+if (!function_exists('page_cache')) {
+    /**
+     * The automatic page cache (routes with ->cache(ttl: …)), or null when it is
+     * turned off.
+     *
+     *   page_cache()?->forget('menu');   // tags given to ->cache(tags: ['menu'])
+     *   page_cache()?->flush();          // every stored page
+     */
+    function page_cache(): ?\Luany\Framework\Cache\PageCache
+    {
+        $app = \Luany\Framework\Application::getInstance();
+        if (!$app->has('page_cache')) {
+            return null;
+        }
+        $pages = $app->make('page_cache');
+
+        return $pages instanceof \Luany\Framework\Cache\PageCache ? $pages : null;
+    }
+}
+
 if (!function_exists('session')) {
     /**
      * Get the session instance, or get/set a session value.

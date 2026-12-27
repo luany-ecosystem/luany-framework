@@ -62,6 +62,9 @@ class Application implements ApplicationInterface, ContainerInterface
     /** @var list<callable(self): void> Callbacks run by resetScope() */
     private array $resetCallbacks = [];
 
+    /** @var array<string, list<callable(mixed, self): void>> Callbacks run when an entry is built */
+    private array $afterResolving = [];
+
     /** @var array<int, \Luany\Framework\Contracts\ServiceProviderInterface> Registered service providers */
     private array $providers = [];
 
@@ -244,6 +247,32 @@ class Application implements ApplicationInterface, ContainerInterface
     }
 
     /**
+     * Run $callback with the entry each time it is built — once for a
+     * singleton. When the entry is already built, $callback runs right away.
+     *
+     *   $app->afterResolving('connection', fn (Connection $c) => $c->observe($observer));
+     *
+     * @param callable(mixed, self): void $callback
+     */
+    public function afterResolving(string $abstract, callable $callback): void
+    {
+        $this->afterResolving[$abstract][] = $callback;
+
+        if (array_key_exists($abstract, $this->instances)) {
+            $callback($this->instances[$abstract], $this);
+        }
+    }
+
+    private function resolved(string $abstract, mixed $object): mixed
+    {
+        foreach ($this->afterResolving[$abstract] ?? [] as $callback) {
+            $callback($object, $this);
+        }
+
+        return $object;
+    }
+
+    /**
      * The resolved instances, by key. For diagnostics (StateLeakDetector).
      *
      * @return array<string, mixed>
@@ -282,12 +311,12 @@ class Application implements ApplicationInterface, ContainerInterface
             if (isset($this->singletonFactories[$abstract])) {
                 $object = ($this->singletonFactories[$abstract])($this, $parameters);
                 $this->instances[$abstract] = $object;
-                return $object;
+                return $this->resolved($abstract, $object);
             }
 
             // Transient — new instance every call
             if (isset($this->bindings[$abstract])) {
-                return ($this->bindings[$abstract])($this, $parameters);
+                return $this->resolved($abstract, ($this->bindings[$abstract])($this, $parameters));
             }
 
             // Autowire concrete class

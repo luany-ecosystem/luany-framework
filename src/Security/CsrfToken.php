@@ -34,8 +34,21 @@ class CsrfToken
     public const LEGACY_FIELD = 'csrf_token';
     public const HEADER       = 'X-CSRF-TOKEN';
 
+    /** Returned by token() instead of the real token (see usePlaceholder()). */
+    private ?string $placeholder = null;
+
     public function __construct(private SessionInterface $session)
     {
+    }
+
+    /**
+     * While a page is rendered for the page cache, token() returns $placeholder
+     * and leaves the session alone: the stored page is the same for everyone,
+     * and each response puts the visitor's own token in its place. null ends it.
+     */
+    public function usePlaceholder(?string $placeholder): void
+    {
+        $this->placeholder = $placeholder;
     }
 
     /**
@@ -43,6 +56,10 @@ class CsrfToken
      */
     public function token(): string
     {
+        if ($this->placeholder !== null) {
+            return $this->placeholder;
+        }
+
         $token = $this->session->get(self::SESSION_KEY);
 
         if (!is_string($token) || $token === '') {
