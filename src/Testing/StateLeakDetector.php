@@ -128,8 +128,8 @@ final class StateLeakDetector
             unset($_COOKIE[$cookie]);
         }
 
-        $request = $visit->request;
         try {
+            $request  = $visit->request();
             $response = $this->kernel->handle($request);
             $this->kernel->terminate($request, $response);
             $sid = session_id();
