@@ -40,6 +40,18 @@ class LocaleMiddleware implements MiddlewareInterface
     /** @param array<int, string> $supported */
     private function detect(Request $request, array $supported): string
     {
+        return self::resolve($request, $supported, $this->defaultLocale());
+    }
+
+    /**
+     * The locale this middleware picks for $request: the app_locale cookie,
+     * then Accept-Language, then $default, then 'en'. Public so the page
+     * cache can tell the variants of a page apart before the middleware runs.
+     *
+     * @param array<int, string> $supported
+     */
+    public static function resolve(Request $request, array $supported, string $default): string
+    {
         // 1. Cookie — explicit user preference
         $cookie = $request->cookie('app_locale');
         if ($cookie && in_array($cookie, $supported, true)) {
@@ -49,14 +61,13 @@ class LocaleMiddleware implements MiddlewareInterface
         // 2. Accept-Language header — browser preference
         $header = $request->header('Accept-Language', '');
         if ($header) {
-            $detected = $this->parseAcceptLanguage($header, $supported);
+            $detected = self::parseAcceptLanguage((string) $header, $supported);
             if ($detected) {
                 return $detected;
             }
         }
 
         // 3. Application default — config('app.locale'), then APP_LOCALE
-        $default = $this->defaultLocale();
         if (in_array($default, $supported, true)) {
             return $default;
         }
@@ -90,7 +101,7 @@ class LocaleMiddleware implements MiddlewareInterface
      *
      * @param array<int, string> $supported
      */
-    private function parseAcceptLanguage(string $header, array $supported): ?string
+    private static function parseAcceptLanguage(string $header, array $supported): ?string
     {
         $parsed = [];
         $order  = 0;

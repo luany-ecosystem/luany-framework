@@ -22,7 +22,7 @@
     "homepage": "https://github.com/luany-ecosystem/luany-framework",
     "require": {
         "php": ">=8.2",
-        "luany/core": "^1.2",
+        "luany/core": "^1.5",
         "luany/lte": "^1.4",
         "vlucas/phpdotenv": "^5.6",
         "psr/log": "^3.0",
@@ -31,7 +31,11 @@
     },
     "require-dev": {
         "phpunit/phpunit": "^11.0",
-        "phpstan/phpstan": "^2.1"
+        "phpstan/phpstan": "^2.1",
+        "luany/database": "^1.12"
+    },
+    "suggest": {
+        "luany/database": "Automatic page cache invalidation (^1.12): pages are forgotten when the data they show changes"
     },
     "autoload": {
         "psr-4": {

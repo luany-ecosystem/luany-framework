@@ -48,6 +48,10 @@ final class StateLeakDetector
     public const PROCESS_STATE = [
         'Luany\\Database\\Relations\\Relation::$aliasCounter' => 'counter that keeps SQL aliases unique',
         'Luany\\Core\\RateLimit\\InMemoryRateLimiter::$store' => 'rate limits are per process by design',
+        'Luany\\Database\\Cache\\SqlDependencies::$memo' => 'shapes of SQL statements already analysed',
+        'container[page_cache] ->store' => 'stored pages are shared by every visitor on purpose',
+        'container[page_cache] ->recorder ->store' => 'the same page store, seen from the query recorder',
+        'container[connection] ->observer ->store' => 'the same page store, seen from the database connection',
     ];
 
     private const MAX_DEPTH = 8;

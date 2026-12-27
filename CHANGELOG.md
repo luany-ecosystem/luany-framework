@@ -6,6 +6,41 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+**Automatic page cache** (Luany_Performance_v1 P4). Mark a route with `->cache(ttl: 600)`. Its page is stored the first time and served from the cache until the data it shows changes. There are no cache keys to manage: the framework knows what each page read from the database and forgets exactly the pages a write affects. A page served from the cache costs about 15–45 µs in the application. On a typical listing (3 queries, the skeleton layout) that is 45–57× faster than rendering it.
+
+### Added
+- **Page cache** for routes marked `->cache(ttl: …, tags: […])` (luany/core 1.5).
+  - **What is stored:** GET/HEAD responses with status 200 that set no cookie and wrote nothing to the database.
+  - **Who gets cached pages:** visitors without an `Authorization` header whose session holds nothing but the CSRF token. Signed-in visitors, flash messages, old input, a cart or anything else in the session always get a freshly rendered page.
+  - **Variants:** scheme, host, path, query string, locale (the `LocaleMiddleware` rules) and HTML vs JSON.
+  - **Invalidation** (needs luany/database 1.12; the app's `connection` is observed automatically):
+    - every write through the app's connection — ORM, query builder or raw SQL — forgets the pages that read what it changed;
+    - editing product 1 forgets `/products/1` and `/products`, but not `/products/2`;
+    - writes inside a transaction count only once it commits; a rollback changes nothing;
+    - another process (a queue worker, a cron job, a second server on shared storage) invalidates the same pages;
+    - a page whose data changes while it renders is never served.
+  - **CSRF:** while a page is recorded, `csrf_token()` returns a placeholder and touches no session. Every response, stored or served from the cache, carries the visitor's own token in its place.
+  - **Storage:** files under `storage/cache/pages`, written atomically. In worker mode, page bodies are also kept in memory (256 per process), while tag versions are always read from the files. Total size is capped by `PAGE_CACHE_MAX_MB` (default 256); expired pages, then the oldest, are pruned.
+  - **Manual invalidation:**
+    - `page_cache()->forget('menu')` invalidates routes that declared `tags: ['menu']`, for data the database cannot see (files, APIs);
+    - `page_cache()->flush()` forgets everything;
+    - changing the `epoch` file forgets everything, from any process.
+  - **Debug mode** (`APP_DEBUG=true`): pages are checked but always rendered.
+    - `X-Luany-Cache: hit (rendered anyway: debug mode)`, `miss` or `bypass`;
+    - `X-Luany-Cache-Reason` says why a page was not stored;
+    - `X-Luany-Cache-Tags` lists what the page depends on.
+  - **Settings:** `PAGE_CACHE=false` (or `cache.pages.enabled`) turns it off; `PAGE_CACHE_PATH`; `PAGE_CACHE_MAX_MB`.
+  - **No cost for apps that do not use it:** only requests for routes marked `->cache()` touch the cache.
+- **`Application::afterResolving($abstract, $callback)`**: runs when a service is first built, or at once if it already was.
+- **`LocaleMiddleware::resolve($request, $supported, $default)`**: the locale a request will get, without running the middleware.
+- **`CsrfToken::usePlaceholder(?string)`**, used by the page cache.
+
+### Changed
+- Requires luany/core ^1.5.
+- `StateLeakDetector` knows the page cache's process-wide state (its store, the SQL shape memo).
+
 ## [1.16.0] — 2026-12-27
 
 **Worker mode** (Luany_Performance_v1 P3): the application boots once per process and serves many requests, with a test that proves nothing from one visitor reaches the next. On the public benchmark, worker mode serves about 5 250 / 3 870 / 2 760 req/s (json / db / view) against 961 / 729 / 596 for 1.14, with sessions, login and flash messages correct.
