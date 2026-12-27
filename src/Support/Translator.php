@@ -24,12 +24,15 @@ namespace Luany\Framework\Support;
  * Packages may ship default tables (the framework ships validation
  * messages in pt and pt_BR); the application's files override them.
  */
-class Translator
+class Translator implements \Luany\Framework\Contracts\ResetsAfterRequest
 {
     /** @var array<string, array<string, string>> Loaded translation tables keyed by locale. */
     private array $tables = [];
 
     private string $locale;
+
+    /** The locale chosen at construction, restored after every request. */
+    private string $initialLocale;
     private readonly string $fallback;
     private readonly string $langPath;
 
@@ -65,6 +68,18 @@ class Translator
             in_array($fallback, $supported, true)                     => $fallback,
             default                                                   => (string) reset($supported),
         });
+        $this->initialLocale = $this->locale;
+    }
+
+    /**
+     * Back to the configured locale: LocaleMiddleware changes it per request,
+     * and in worker mode the next visitor must not inherit it.
+     */
+    public function resetAfterRequest(): void
+    {
+        if ($this->locale !== $this->initialLocale) {
+            $this->activate($this->initialLocale);
+        }
     }
 
     // ── Public API ────────────────────────────────────────────

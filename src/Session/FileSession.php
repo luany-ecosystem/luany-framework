@@ -2,6 +2,7 @@
 
 namespace Luany\Framework\Session;
 
+use Luany\Framework\Contracts\ResetsAfterRequest;
 use Luany\Framework\Contracts\SessionInterface;
 
 /**
@@ -42,7 +43,7 @@ use Luany\Framework\Contracts\SessionInterface;
  * or get a flash message (bots, monitors, API clients, most page views) cost
  * no session I/O at all.
  */
-class FileSession implements SessionInterface
+class FileSession implements SessionInterface, ResetsAfterRequest
 {
     /**
      * Default options.
@@ -240,6 +241,22 @@ class FileSession implements SessionInterface
             session_write_close();
         }
         $this->started = false;
+    }
+
+    /**
+     * Close the session and forget this visitor (worker mode, after every
+     * request): the data is written, $_SESSION is emptied and the session id
+     * cleared, so the next request starts from its own cookie or none.
+     */
+    public function resetAfterRequest(): void
+    {
+        $this->save();
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            if (session_id() !== '') {
+                session_id('');
+            }
+            $_SESSION = [];
+        }
     }
 
     public function getId(): string

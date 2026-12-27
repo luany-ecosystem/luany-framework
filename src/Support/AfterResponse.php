@@ -43,6 +43,8 @@ final class AfterResponse
         }
         if (function_exists('fastcgi_finish_request')) {
             fastcgi_finish_request();
+        } elseif (function_exists('frankenphp_finish_request')) {
+            frankenphp_finish_request();
         }
 
         while (($job = array_shift(self::$jobs)) !== null) {
@@ -68,6 +70,23 @@ final class AfterResponse
 
     public static function supported(): bool
     {
-        return function_exists('fastcgi_finish_request');
+        return function_exists('fastcgi_finish_request') || function_exists('frankenphp_finish_request');
+    }
+
+    /**
+     * Drop the jobs that were queued but not run (Kernel::reset(), so a job
+     * from one request never runs in the next).
+     */
+    public static function discard(): void
+    {
+        self::$jobs = [];
+    }
+
+    /**
+     * Number of queued jobs (tests and diagnostics).
+     */
+    public static function pending(): int
+    {
+        return count(self::$jobs);
     }
 }

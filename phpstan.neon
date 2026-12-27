@@ -12,3 +12,7 @@ parameters:
         # Validator::make() uses new static() to allow applications to subclass Validator
         # and override make() with custom behaviour. This is documented PHP OOP — not a bug.
         - '#Unsafe usage of new static\(\)#'
+        # AssertsNoStateLeaks is used by application test suites, never inside src/.
+        -
+            identifier: trait.unused
+            path: src/Testing/AssertsNoStateLeaks.php
