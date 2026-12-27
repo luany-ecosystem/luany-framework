@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+Performance release, from the first public benchmark (luany-ecosystem/luany-benchmarks): about 2.3× more requests per second on a JSON route with the default skeleton, before any cache.
+
+### Changed
+- **Sessions start on first use.** The Kernel no longer opens the session on every request: `FileSession::startLazily()` defers it until something is read or written. A read from a visitor without a session cookie returns the default without creating a file or sending a cookie; the first write (login, flash message, `csrf_token()` in a form) starts it. Requests that never touch the session (APIs, health checks, bots, most page views) now cost no session file and no `Set-Cookie`. CSRF still rejects a POST without a valid token. `FileSession::isStarted()` is new. Calling `start()` yourself works as before, and a session that was never started still throws on use, as before.
+
+### Added
+- **Env and config caches for `luany optimize`** (luany/cli 1.17): `storage/cache/env.php` and `storage/cache/config.php`, plain PHP arrays kept in opcache, so the `.env` parsing and the reading of every `config/*.php` drop out of each request.
+  - `Env::load()` uses the env cache when it is newer than `.env` (and the encrypted file). The date is not checked when the cache says `APP_ENV=production`. Real environment variables still win.
+  - `Config` uses the config cache under the same rule, comparing against every `config/*.php` and `.env`. `Kernel::$configCacheFile` (set `''` to never read it), `Kernel::configCachePath()`, `Config::isCached()`.
+  - `Env::writeCache()` writes mode 0600. With an encrypted environment and no `.env` it refuses unless explicitly allowed, because the cache would store the secrets decrypted. `Env::fileValues()` returns what `load()` would set, without setting it.
+  - `Config::writeCache()` refuses closures and objects, naming the key (`[hooks.on.boot] holds a Closure`).
+  - `ArrayCache` writes atomically (temporary file plus rename) and invalidates opcache.
+
 ## [1.14.1] — 2026-12-12
 
 ### Fixed

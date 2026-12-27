@@ -34,6 +34,13 @@ use Luany\Framework\Contracts\SessionInterface;
  *
  * All of them can be changed through the $options array (see DEFAULTS),
  * typically from config/session.php via the Kernel.
+ *
+ * Lazy start (startLazily(), what the Kernel uses): nothing happens until the
+ * session is actually used. Reading when the visitor has no session yet (no
+ * session cookie) returns the defaults without creating a file or sending a
+ * cookie; the first write starts it. Visitors who never log in, submit a form
+ * or get a flash message (bots, monitors, API clients, most page views) cost
+ * no session I/O at all.
  */
 class FileSession implements SessionInterface
 {
@@ -63,6 +70,8 @@ class FileSession implements SessionInterface
     ];
 
     private bool $started = false;
+
+    private bool $lazy = false;
 
     /** @var array<string, mixed> */
     private array $options;
@@ -145,9 +154,24 @@ class FileSession implements SessionInterface
         $this->ageFlashData();
     }
 
+    /**
+     * Start on first use instead of now (see the class comment).
+     */
+    public function startLazily(): void
+    {
+        $this->lazy = true;
+    }
+
+    public function isStarted(): bool
+    {
+        return $this->started;
+    }
+
     public function get(string $key, mixed $default = null): mixed
     {
-        $this->ensureStarted();
+        if (!$this->open(false)) {
+            return $default;
+        }
 
         // Check flash old data first (available for current request)
         $flash = $_SESSION['_flash'] ?? [];
@@ -160,13 +184,15 @@ class FileSession implements SessionInterface
 
     public function set(string $key, mixed $value): void
     {
-        $this->ensureStarted();
+        $this->open(true);
         $_SESSION[$key] = $value;
     }
 
     public function has(string $key): bool
     {
-        $this->ensureStarted();
+        if (!$this->open(false)) {
+            return false;
+        }
 
         $flash = $_SESSION['_flash'] ?? [];
         if (isset($flash['old'][$key])) {
@@ -178,13 +204,15 @@ class FileSession implements SessionInterface
 
     public function forget(string $key): void
     {
-        $this->ensureStarted();
+        if (!$this->open(false)) {
+            return;
+        }
         unset($_SESSION[$key]);
     }
 
     public function flash(string $key, mixed $value): void
     {
-        $this->ensureStarted();
+        $this->open(true);
 
         if (!isset($_SESSION['_flash'])) {
             $_SESSION['_flash'] = ['new' => [], 'old' => []];
@@ -199,7 +227,7 @@ class FileSession implements SessionInterface
      */
     public function regenerate(): void
     {
-        $this->ensureStarted();
+        $this->open(true);
 
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);
@@ -221,7 +249,9 @@ class FileSession implements SessionInterface
 
     public function all(): array
     {
-        $this->ensureStarted();
+        if (!$this->open(false)) {
+            return [];
+        }
 
         $data = $_SESSION;
         unset($data['_flash']);
@@ -282,6 +312,42 @@ class FileSession implements SessionInterface
             'new' => [],
             'old' => $flash['new'] ?? [],
         ];
+    }
+
+    /**
+     * Make sure the session is started before it is used.
+     *
+     * Returns false only in lazy mode, for a read when the visitor has no
+     * session: the caller then answers with its default and nothing is created.
+     */
+    private function open(bool $write): bool
+    {
+        if ($this->started) {
+            return true;
+        }
+        if (!$this->lazy) {
+            $this->ensureStarted();
+        }
+        if (!$write && !$this->exists()) {
+            return false;
+        }
+        $this->start();
+
+        return true;
+    }
+
+    /**
+     * Whether this visitor already has a session: one is open, or was opened
+     * earlier in this process, or the request carries the session cookie.
+     */
+    private function exists(): bool
+    {
+        if (session_status() === PHP_SESSION_ACTIVE || session_id() !== '') {
+            return true;
+        }
+        $name = (string) $this->options['name'];
+
+        return isset($_COOKIE[$name !== '' ? $name : session_name()]);
     }
 
     private function ensureStarted(): void

@@ -125,6 +125,8 @@ class SessionSecurityTest extends TestCase
 
         $session = $app->make('session');
         $this->assertInstanceOf(FileSession::class, $session);
+        $this->assertFalse($session->isStarted(), 'the Kernel starts the session on first use');
+        $session->set('x', 1);
         $this->assertSame('cfg_session', session_name());
         $params = session_get_cookie_params();
         $this->assertTrue($params['secure']);
