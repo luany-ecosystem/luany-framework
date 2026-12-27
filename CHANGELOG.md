@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.15.0] — 2026-12-27
 
 Performance release, from the first public benchmark (luany-ecosystem/luany-benchmarks): about 2.3× more requests per second on a JSON route with the default skeleton, before any cache.
 
