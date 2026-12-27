@@ -281,10 +281,97 @@ class Kernel implements KernelInterface
         );
     }
 
+    /**
+     * After the response is sent: close the session (written to disk now,
+     * not at process exit) and run the AfterResponse jobs.
+     *
+     * Override it to add post-send work, and call parent::terminate().
+     */
     public function terminate(Request $request, Response $response): void
     {
-        // Hook for post-send tasks: session save, logging, metrics, etc.
-        // Override in application kernel to add behaviour.
+        $session = $this->resolvedInstance('session');
+        if ($session instanceof SessionInterface) {
+            $session->save();
+        }
+
+        AfterResponse::flush();
+    }
+
+    /**
+     * Forget everything the request left behind, so the next request served
+     * by this process starts clean. Worker mode calls it after terminate();
+     * classic PHP does not need it (the process ends).
+     *
+     *   - scoped() services are forgotten (auth: the logged-in user);
+     *   - services implementing ResetsAfterRequest are reset (the session is
+     *     closed and its id cleared, the translator goes back to the default
+     *     locale), then the app's resetting() callbacks run;
+     *   - the template stacks (sections, @push, components) are emptied;
+     *   - AfterResponse jobs that did not run are dropped;
+     *   - an open database transaction is rolled back and logged.
+     *
+     * Every step runs even if one fails; the first error is rethrown.
+     */
+    public function reset(): void
+    {
+        $error = null;
+
+        try {
+            $this->rollBackOpenTransaction();
+        } catch (\Throwable $e) {
+            $error = $e;
+        }
+
+        try {
+            $this->app->resetScope();
+        } catch (\Throwable $e) {
+            $error ??= $e;
+        }
+
+        foreach (['Luany\\Lte\\SectionStack', 'Luany\\Lte\\AssetStack', 'Luany\\Lte\\ComponentStack'] as $stack) {
+            if (class_exists($stack, false) && method_exists($stack, 'reset')) {
+                $stack::reset();
+            }
+        }
+
+        AfterResponse::discard();
+
+        if ($error !== null) {
+            throw $error;
+        }
+    }
+
+    /**
+     * The container instance for $key if it was resolved during this request,
+     * without building it.
+     */
+    private function resolvedInstance(string $key): mixed
+    {
+        return $this->app->resolvedInstances()[$key] ?? null;
+    }
+
+    private function rollBackOpenTransaction(): void
+    {
+        $connection = $this->resolvedInstance('connection');
+        if (!is_object($connection)) {
+            return;
+        }
+        if (method_exists($connection, 'rollBackAll')) {
+            // luany/database 1.11+: also resets its transaction level.
+            if ($connection->rollBackAll() === 0) {
+                return;
+            }
+        } else {
+            $pdo = method_exists($connection, 'getPdo') ? $connection->getPdo() : null;
+            if (!$pdo instanceof \PDO || !$pdo->inTransaction()) {
+                return;
+            }
+            $pdo->rollBack();
+        }
+
+        $this->logException(new \RuntimeException(
+            'A database transaction was still open at the end of the request; it was rolled back. Commit or roll back inside the request.'
+        ));
     }
 
     // ── Private ───────────────────────────────────────────────────────────────────────
@@ -404,14 +491,17 @@ class Kernel implements KernelInterface
      *
      * @param callable(Application): mixed $factory
      */
-    protected function registerDefault(string $key, ?string $class, callable $factory): void
+    protected function registerDefault(string $key, ?string $class, callable $factory, bool $scoped = false): void
     {
         $app      = $this->app;
         $keyBound = $app->bound($key);
+        $register = $scoped
+            ? static fn (string $abstract, callable $concrete) => $app->scoped($abstract, $concrete)
+            : static fn (string $abstract, callable $concrete) => $app->singleton($abstract, $concrete);
 
         if ($class === null) {
             if (!$keyBound) {
-                $app->singleton($key, $factory);
+                $register($key, $factory);
             }
             return;
         }
@@ -419,11 +509,11 @@ class Kernel implements KernelInterface
         $classBound = $app->bound($class);
 
         if (!$keyBound) {
-            $app->singleton($key, $classBound ? fn (Application $app) => $app->make($class) : $factory);
+            $register($key, $classBound ? fn (Application $app) => $app->make($class) : $factory);
         }
 
         if (!$classBound) {
-            $app->singleton($class, fn (Application $app) => $app->make($key));
+            $register($class, fn (Application $app) => $app->make($key));
         }
     }
 
@@ -514,7 +604,7 @@ class Kernel implements KernelInterface
             });
 
             return $auth;
-        });
+        }, scoped: true); // remembers the logged-in user: one per request
 
         // Signed URLs with the APP_KEY (resolved on first use).
         $this->registerDefault('url.signer', SignedUrl::class, function (Application $app) {

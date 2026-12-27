@@ -6,6 +6,36 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+**Worker mode** (Luany_Performance_v1 P3): the application boots once per process and serves many requests, with a test that proves nothing from one visitor reaches the next. On the public benchmark, worker mode serves about 5 250 / 3 870 / 2 760 req/s (json / db / view) against 961 / 729 / 596 for 1.14, with sessions, login and flash messages correct.
+
+### Added
+- **`Worker`** runs the FrankenPHP loop (`Worker::active()`, `Worker::run($app)`): handle → send → terminate → reset for every request.
+  - The worker exits after `LUANY_WORKER_MAX_REQUESTS` (default 1000) or above `LUANY_WORKER_MAX_MEMORY` MB (default 128), and FrankenPHP starts a fresh one.
+  - The skeleton's `public/index.php` uses it when it runs as a FrankenPHP worker and keeps the classic path otherwise.
+- **`Kernel::reset()`** forgets what the request left behind:
+  - `scoped()` services are forgotten;
+  - every resolved service implementing `ResetsAfterRequest` is reset;
+  - the app's `resetting()` callbacks run;
+  - the template stacks are emptied;
+  - unsent `AfterResponse` jobs are dropped;
+  - an open database transaction is rolled back and logged (with luany/database 1.11, every savepoint level).
+- **Container:**
+  - `$app->scoped()`: shared within a request, rebuilt for the next;
+  - `$app->resetting(callable)`, `$app->resetScope()`, `$app->isScoped()`, `$app->resolvedInstances()`.
+- **`ResetsAfterRequest`** contract (`resetAfterRequest()`). `FileSession` implements it: it closes the session, empties `$_SESSION` and clears the id. `Translator` implements it too, going back to the configured locale.
+- **`StateLeakDetector`**, with the PHPUnit trait `AssertsNoStateLeaks` and `Visit`.
+  - It plays a scenario three times on one booted app (warm-up, round 2, round 1 again). After each round it fingerprints the static properties and static variables of `Luany\` and `App\` classes, every resolved container instance (property by property), and PHP's session state.
+  - It reports every value that still depended on the previous visitor, e.g. `container[auth] ->user ->attributes[email]: 'bob@…' ≠ 'alice@…'`.
+  - Values under secret-looking keys are compared but never printed.
+  - Process state by design is listed in `StateLeakDetector::PROCESS_STATE`; apps pass their own in `$ignore`.
+
+### Changed
+- **`auth` is now `scoped()`**: it remembers the logged-in user, so it is rebuilt for each request. Classic PHP sees no difference.
+- **`Kernel::terminate()` now does work.** It closes the session as soon as the response is sent, instead of at process exit, and runs the `AfterResponse` jobs. Kernels that override it should call `parent::terminate()`.
+- **`AfterResponse` under FrankenPHP:** jobs run after `frankenphp_finish_request()`, so the client is not kept waiting. `AfterResponse::discard()` and `pending()` are new.
+
 ## [1.15.0] — 2026-12-27
 
 Performance release, from the first public benchmark (luany-ecosystem/luany-benchmarks): about 2.3× more requests per second on a JSON route with the default skeleton, before any cache.

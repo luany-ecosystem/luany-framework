@@ -7,6 +7,7 @@ use Luany\Framework\Container\MissingModelException;
 use Luany\Framework\Container\ContainerException;
 use Luany\Framework\Container\NotFoundException;
 use Luany\Framework\Contracts\ApplicationInterface;
+use Luany\Framework\Contracts\ResetsAfterRequest;
 use Luany\Framework\Contracts\ServiceProviderInterface;
 use Psr\Container\ContainerInterface;
 
@@ -54,6 +55,12 @@ class Application implements ApplicationInterface, ContainerInterface
 
     /** @var array<string, mixed> Resolved singleton instances */
     private array $instances = [];
+
+    /** @var array<string, true> Entries that live for one request (scoped()) */
+    private array $scoped = [];
+
+    /** @var list<callable(self): void> Callbacks run by resetScope() */
+    private array $resetCallbacks = [];
 
     /** @var array<int, \Luany\Framework\Contracts\ServiceProviderInterface> Registered service providers */
     private array $providers = [];
@@ -154,13 +161,96 @@ class Application implements ApplicationInterface, ContainerInterface
      */
     public function singleton(string $abstract, callable|string|null $concrete = null): void
     {
-        unset($this->instances[$abstract]);
+        unset($this->instances[$abstract], $this->scoped[$abstract]);
         $this->singletonFactories[$abstract] = $this->normalizeConcrete($abstract, $concrete);
+    }
+
+    /**
+     * Shared within one request, built again for the next one.
+     *
+     * Behaves like singleton() until resetScope() runs (the Kernel runs it
+     * after every request), which forgets the instance. Use it for services
+     * that remember the visitor: the authenticated user, the request, a
+     * per-request cache. In classic PHP it is the same as singleton().
+     */
+    public function scoped(string $abstract, callable|string|null $concrete = null): void
+    {
+        $this->singleton($abstract, $concrete);
+        $this->scoped[$abstract] = true;
+    }
+
+    public function isScoped(string $abstract): bool
+    {
+        return isset($this->scoped[$abstract]);
+    }
+
+    /**
+     * Run $callback after every request, in resetScope(). For state the
+     * container does not own, such as a static property of an app class.
+     *
+     * @param callable(self): void $callback
+     */
+    public function resetting(callable $callback): void
+    {
+        $this->resetCallbacks[] = $callback;
+    }
+
+    /**
+     * End the current request's scope: forget the scoped() instances, call
+     * resetAfterRequest() on every other resolved instance that implements
+     * ResetsAfterRequest (once per object, even when bound under two keys),
+     * then run the resetting() callbacks.
+     *
+     * Every step runs even when an earlier one throws; the first error is
+     * rethrown at the end.
+     */
+    public function resetScope(): void
+    {
+        $error = null;
+
+        foreach (array_keys($this->scoped) as $abstract) {
+            unset($this->instances[$abstract]);
+        }
+
+        $done = [];
+        foreach ($this->instances as $instance) {
+            if (!$instance instanceof ResetsAfterRequest || isset($done[spl_object_id($instance)])) {
+                continue;
+            }
+            $done[spl_object_id($instance)] = true;
+            try {
+                $instance->resetAfterRequest();
+            } catch (\Throwable $e) {
+                $error ??= $e;
+            }
+        }
+
+        foreach ($this->resetCallbacks as $callback) {
+            try {
+                $callback($this);
+            } catch (\Throwable $e) {
+                $error ??= $e;
+            }
+        }
+
+        if ($error !== null) {
+            throw $error;
+        }
     }
 
     public function instance(string $abstract, mixed $instance): void
     {
         $this->instances[$abstract] = $instance;
+    }
+
+    /**
+     * The resolved instances, by key. For diagnostics (StateLeakDetector).
+     *
+     * @return array<string, mixed>
+     */
+    public function resolvedInstances(): array
+    {
+        return $this->instances;
     }
 
     /**
