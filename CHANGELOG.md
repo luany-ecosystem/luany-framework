@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.18.0] — 2026-12-28
 
 **Security release.** The page cache of 1.17 has serious defects (first four points under "Page cache"). If you cannot update now, set `PAGE_CACHE=false` in `.env`. Needs luany/core 1.6.
 
