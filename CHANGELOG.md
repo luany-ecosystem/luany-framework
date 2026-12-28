@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.17.1] — 2026-12-28
 
 ### Fixed
 - `StateLeakDetector` could report the page cache's memory as a leak when it was reached through `Model::$connection`: rarely (the store empties its memory about once in 200 writes), in apps with a database and cached routes. The page store is now recognised wherever it is reached from.
