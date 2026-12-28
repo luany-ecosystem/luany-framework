@@ -141,6 +141,26 @@ PHP);
         $this->assertNoStateLeaks($this->app(), $this->scenario(), ignore: [FakeUser::class . '::$rows']);
     }
 
+    /** A template edited in the current second is compiled again: its text stays in the parser. */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_a_template_compiled_again_is_not_a_leak(): void
+    {
+        $scenario = $this->scenario();
+        $calls    = 0;
+        $now      = time(); // read once: a new second between two calls would compile the layout again too
+        $this->assertNoStateLeaks($this->app(), function (int $round) use ($scenario, $now, &$calls): array {
+            foreach (['layouts/main', 'page'] as $view) { // the last time, only the page
+                touch($this->base . "/views/{$view}.lte", $now - ($view === 'page' && $calls === 2 ? 50 : 100));
+            }
+            $calls++;
+            clearstatcache();
+
+            return $scenario($round);
+        }, ignore: [FakeUser::class . '::$rows']);
+        $this->assertSame(3, $calls);
+    }
+
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
     public function test_the_detector_finds_a_leak(): void

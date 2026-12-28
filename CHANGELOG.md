@@ -10,6 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - Boolean values now fail `min` and `max` validation rules, including `boolean|max:1`, instead of passing without a supported size.
+- `StateLeakDetector` could report the last template compiled as a leak, rarely, when a template had been written in the same second. It is the template's text, the same for every visitor.
 
 ## [1.18.0] — 2026-12-28
 
