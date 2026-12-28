@@ -62,7 +62,7 @@ final class SmtpTransport implements Transport
                 $smtp->setAutoTls(false);
             }
             // A worker keeps the connection; servers close idle ones. Ask before using one that waited.
-            $smtp->setPingThreshold(5);
+            $smtp->setPingThreshold(1);
             $stream = $smtp->getStream();
             if (method_exists($stream, 'setTimeout')) {
                 $stream->setTimeout($this->timeout);

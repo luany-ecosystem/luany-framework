@@ -267,7 +267,7 @@ class Kernel implements KernelInterface
             if ($wantsJson) {
                 // validate() flashed them for the next page; a JSON client got them here.
                 $session = $this->resolvedInstance('session');
-                if ($session instanceof SessionInterface && $session->has('errors')) {
+                if ($session instanceof SessionInterface) {
                     $session->forget('errors');
                     $session->forget('_old_input');
                 }

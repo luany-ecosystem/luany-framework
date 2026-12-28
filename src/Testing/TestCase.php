@@ -77,6 +77,14 @@ abstract class TestCase extends PHPUnitTestCase
         $kernel->boot();
     }
 
+    protected function tearDown(): void
+    {
+        // Of this application: a test without one must not use its database.
+        Validator::setPresenceVerifier(null);
+        Validator::setTranslator(null);
+        parent::tearDown();
+    }
+
     /** The application under test: bootstrap/app.php of the project the test is in. Override to boot another one. */
     protected function createApplication(): Application
     {
