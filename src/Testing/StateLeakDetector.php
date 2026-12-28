@@ -50,6 +50,11 @@ final class StateLeakDetector
         'Luany\\Database\\Relations\\Relation::$aliasCounter' => 'counter that keeps SQL aliases unique',
         'Luany\\Core\\RateLimit\\InMemoryRateLimiter::$store' => 'rate limits are per process by design',
         'Luany\\Database\\Cache\\SqlDependencies::$memo' => 'shapes of SQL statements already analysed',
+        'container[view] ->parser ->source' => 'the last template compiled, the same for every visitor',
+        'container[view] ->parser ->position' => 'the last template compiled, the same for every visitor',
+        'container[view] ->parser ->length' => 'the last template compiled, the same for every visitor',
+        'container[view] ->parser ->line' => 'the last template compiled, the same for every visitor',
+        'container[view] ->parser ->directiveEnd' => 'the last template compiled, the same for every visitor',
     ];
 
     private const MAX_DEPTH = 8;
