@@ -834,7 +834,7 @@ class Validator
             'file'    => $size < $min ? $this->msg('min.file', $field, ['min' => $min], 'The :field field must be at least :min kilobytes.') : null,
             'string'  => $size < (int) $min ? $this->msg('min.string', $field, ['min' => (int) $min], 'The :field field must be at least :min characters.') : null,
             'array'   => $size < (int) $min ? $this->msg('min.array', $field, ['min' => (int) $min], 'The :field field must have at least :min items.') : null,
-            default   => null,
+            default   => $this->msg('invalid', $field, [], 'The :field field is invalid.'),
         };
     }
 
@@ -853,7 +853,7 @@ class Validator
             'file'    => $size > $max ? $this->msg('max.file', $field, ['max' => $max], 'The :field field must not be greater than :max kilobytes.') : null,
             'string'  => $size > (int) $max ? $this->msg('max.string', $field, ['max' => (int) $max], 'The :field field must not exceed :max characters.') : null,
             'array'   => $size > (int) $max ? $this->msg('max.array', $field, ['max' => (int) $max], 'The :field field must not have more than :max items.') : null,
-            default   => null,
+            default   => $this->msg('invalid', $field, [], 'The :field field is invalid.'),
         };
     }
 

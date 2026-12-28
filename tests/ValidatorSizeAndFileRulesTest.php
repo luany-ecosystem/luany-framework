@@ -35,6 +35,12 @@ class ValidatorSizeAndFileRulesTest extends TestCase
     public static function sizeCases(): array
     {
         return [
+            'boolean has no size (min)'                 => [['value' => true], ['value' => 'required|min:8'], false],
+            'boolean has no size (max)'                 => [['value' => true], ['value' => 'required|max:8'], false],
+            'false has no size (min)'                   => [['value' => false], ['value' => 'required|min:8'], false],
+            'false has no size (max)'                   => [['value' => false], ['value' => 'required|max:8'], false],
+            'boolean has no size (between)'             => [['value' => true], ['value' => 'required|between:2,8'], false],
+            'nullable missing size remains valid'       => [['value' => null], ['value' => 'nullable|min:8|max:12'], true],
             'numeric string, no numeric rule → length'  => [['code' => '300'], ['code' => 'string|max:255'], true],
             'numeric string, no rule → length (min)'    => [['code' => '1234'], ['code' => 'min:4'], true],
             'numeric string + numeric → value'          => [['n' => '300'], ['n' => 'numeric|max:255'], false],
