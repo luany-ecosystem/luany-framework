@@ -8,7 +8,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [1.17.0] — 2026-12-27
 
-**Automatic page cache** (Luany_Performance_v1 P4). Mark a route with `->cache(ttl: 600)`. Its page is stored the first time and served from the cache until the data it shows changes. There are no cache keys to manage: the framework knows what each page read from the database and forgets exactly the pages a write affects. A page served from the cache costs about 15–45 µs in the application. On a typical listing (3 queries, the skeleton layout) that is 45–57× faster than rendering it.
+**Automatic page cache** (Luany_Performance_v1 P4). Mark a route with `->cache(ttl: 600)`. Its page is stored the first time and served from the cache until the data it shows changes. There are no cache keys to manage: the framework knows what each page read from the database and forgets exactly the pages a write affects. A page served from the cache costs about 20 µs in the application, or about 250 µs when it contains a CSRF token (the visitor's session is opened). On a typical listing (3 queries, the skeleton layout with its token) that is about 12× faster than rendering it. *(Corrected on 2026-12-28: the figures first published, 15–45 µs and 45–57×, left out the cost of the session.)*
 
 ### Added
 - **Page cache** for routes marked `->cache(ttl: …, tags: […])` (luany/core 1.5).
