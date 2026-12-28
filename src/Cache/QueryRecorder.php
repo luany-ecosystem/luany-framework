@@ -29,12 +29,22 @@ final class QueryRecorder implements QueryObserver
 
     private ?string $lastSql = null;
 
-    public function __construct(private readonly FilePageStore $store) {}
+    /** @param (\Closure(\Throwable): void)|null $report told when a write could not invalidate its pages */
+    public function __construct(
+        private readonly FilePageStore $store,
+        private readonly ?\Closure $report = null,
+    ) {}
 
     public function start(): void
     {
         $this->recording = true;
         $this->versions = [];
+        $this->wrote = false;
+    }
+
+    /** Only what is written from now on counts for wrote(). */
+    public function forgetWrites(): void
+    {
         $this->wrote = false;
     }
 
@@ -82,7 +92,7 @@ final class QueryRecorder implements QueryObserver
 
         $new = array_values(array_filter($deps->reads, fn (string $tag): bool => !isset($this->versions[$tag])));
         if ($new !== []) {
-            $this->versions += $this->store->versions($new);
+            $this->versions += $this->store->versions($new); // never throws: a tag that cannot be read has the initial version
         }
     }
 
@@ -114,7 +124,12 @@ final class QueryRecorder implements QueryObserver
         });
     }
 
-    /** @param array<int, string> $tags */
+    /**
+     * The data is already committed: whatever happens here must not reach the
+     * code that wrote it.
+     *
+     * @param array<int, string> $tags
+     */
     public function invalidate(array $tags): void
     {
         try {
@@ -124,9 +139,15 @@ final class QueryRecorder implements QueryObserver
             }
             $this->store->bump($tags);
         } catch (\Throwable $e) {
-            // A lost invalidation would serve stale pages: forget them all
-            // instead, and fail loudly if even that is impossible.
-            $this->store->newEpoch();
+            // A lost invalidation would serve stale pages: forget them all instead.
+            try {
+                $this->store->newEpoch();
+            } catch (\Throwable) {
+                // Pages stored by a process that can write stay until their TTL.
+            }
+            if ($this->report !== null) {
+                ($this->report)($e);
+            }
         }
     }
 }

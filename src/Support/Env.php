@@ -244,6 +244,11 @@ class Env
             return $default;
         }
 
+        // APP_DEBUG=off must not turn debug on; other keys keep "no" and "off" as text.
+        if ($key === 'APP_DEBUG') {
+            return filter_var(trim((string) $value, '()'), FILTER_VALIDATE_BOOLEAN);
+        }
+
         return match (strtolower((string) $value)) {
             'true',  '(true)'  => true,
             'false', '(false)' => false,

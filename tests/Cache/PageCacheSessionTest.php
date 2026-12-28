@@ -3,7 +3,6 @@
 namespace Luany\Framework\Tests\Cache;
 
 use Luany\Framework\Application;
-use Luany\Framework\Cache\PageCache;
 use Luany\Framework\Contracts\SessionInterface;
 use Luany\Framework\Security\CsrfToken;
 
@@ -37,7 +36,7 @@ class PageCacheSessionTest extends PageCacheTestCase
         [$first, $sessionA] = $this->form();
         $this->assertNotNull($sessionA, 'the token started a session');
         $this->assertSame($first, ArraySession::$store[$sessionA][CsrfToken::SESSION_KEY] ?? null);
-        $this->assertNotSame(PageCache::CSRF_PLACEHOLDER, $first);
+        $this->assertStringNotContainsString('__luany_csrf_', $first);
         $this->assertSame(64, strlen($first));
 
         $renders = self::$renders;
@@ -58,7 +57,7 @@ class PageCacheSessionTest extends PageCacheTestCase
         $found = false;
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->base . '/storage/cache/pages/pages', \FilesystemIterator::SKIP_DOTS)) as $file) {
             $page = unserialize((string) file_get_contents((string) $file), ['allowed_classes' => false]);
-            $found = $found || (is_array($page) && str_contains((string) $page['body'], 'value="' . PageCache::CSRF_PLACEHOLDER . '"'));
+            $found = $found || (is_array($page) && preg_match('/value="__luany_csrf_[0-9a-f]{32}__"/', (string) $page['body']) === 1 && is_string($page['csrf']));
         }
         $this->assertTrue($found);
     }

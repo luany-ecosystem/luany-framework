@@ -77,6 +77,11 @@ final class ArraySession implements SessionInterface, ResetsAfterRequest
         unset($this->data[$key]);
     }
 
+    public function hasNewFlash(): bool
+    {
+        return ($this->data['_flash']['new'] ?? []) !== [];
+    }
+
     public function flash(string $key, mixed $value): void
     {
         $this->open(true);

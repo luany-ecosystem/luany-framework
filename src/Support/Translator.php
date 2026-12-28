@@ -102,11 +102,13 @@ class Translator implements \Luany\Framework\Contracts\ResetsAfterRequest
             }
         }
 
+        // strtr(): the longest name first (":names" is not ":name" + "s"), and never inside a replacement.
+        $pairs = [];
         foreach ($replace as $placeholder => $replacement) {
-            $value = str_replace(':' . $placeholder, (string) $replacement, $value);
+            $pairs[':' . $placeholder] = (string) $replacement;
         }
 
-        return $value;
+        return $pairs === [] ? $value : strtr($value, $pairs);
     }
 
     /** Whether a translation exists for $key along the locale chain. */

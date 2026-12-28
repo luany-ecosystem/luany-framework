@@ -2,6 +2,8 @@
 
 namespace Luany\Framework\Support;
 
+use Luany\Framework\Contracts\ResetsAfterRequest;
+
 /**
  * Config
  *
@@ -20,13 +22,16 @@ namespace Luany\Framework\Support;
  *   $config->has('app.name');               // true
  *   $config->all();                         // full array
  */
-class Config
+class Config implements ResetsAfterRequest
 {
     /** Loaded configuration items */
     /** @var array<string, mixed> */
     private array $items = [];
 
     private bool $cached = false;
+
+    /** @var array<string, mixed>|null The items when the application finished booting */
+    private ?array $kept = null;
 
     /**
      * @param string $configPath Absolute path to the config directory
@@ -37,6 +42,17 @@ class Config
             return;
         }
         $this->loadFrom($configPath);
+    }
+
+    /** From now on set() lasts until the end of the request (the Kernel calls it once booted). */
+    public function keep(): void
+    {
+        $this->kept = $this->items;
+    }
+
+    public function resetAfterRequest(): void
+    {
+        $this->items = $this->kept ?? $this->items;
     }
 
     /**

@@ -33,13 +33,14 @@ class ValidationException extends \RuntimeException
      * Input keys never flashed as old input by validate().
      * A trailing '*' matches any key with that prefix (case-insensitive),
      * so 'password*' covers password, password_confirmation, password_new...
+     * With one at each end ('*token*'), any key that contains it.
      *
      * Applications may extend this list:
      *   ValidationException::$dontFlash[] = 'credit_card';
      *
      * @var array<int, string>
      */
-    public static array $dontFlash = ['password*', '_token', 'csrf_token', '_method'];
+    public static array $dontFlash = ['*password*', '*senha*', '*palavra_passe*', '*palavra-passe*', '*token*', '*secret*', '*api_key*', '_method'];
 
     /**
      * Remove sensitive keys (see $dontFlash) from input before flashing it.
@@ -53,6 +54,12 @@ class ValidationException extends \RuntimeException
             $key = strtolower((string) $key);
             foreach (static::$dontFlash as $pattern) {
                 $pattern = strtolower($pattern);
+                if (strlen($pattern) > 2 && $pattern[0] === '*' && str_ends_with($pattern, '*')) {
+                    if (str_contains($key, substr($pattern, 1, -1))) {
+                        return false;
+                    }
+                    continue;
+                }
                 if (str_ends_with($pattern, '*')
                     ? str_starts_with($key, substr($pattern, 0, -1))
                     : $key === $pattern

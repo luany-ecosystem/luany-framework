@@ -16,7 +16,11 @@ namespace Luany\Framework\Auth;
  */
 final class DatabaseTokenRepository implements TokenRepository
 {
-    public function __construct(private \PDO $pdo, private string $table = 'password_reset_tokens')
+    /**
+     * @param \PDO|\Closure(): (\PDO|\Luany\Database\Connection) $database a connection, or a closure that returns the
+     *        current one: a worker's connection may be opened again
+     */
+    public function __construct(private \PDO|\Closure $database, private string $table = 'password_reset_tokens')
     {
         if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $table) !== 1) {
             throw new \InvalidArgumentException("Invalid table name [{$table}].");
@@ -31,23 +35,34 @@ final class DatabaseTokenRepository implements TokenRepository
 
     public function save(string $userId, string $tokenHash, string $passwordFingerprint, int $createdAt): void
     {
-        $this->pdo->beginTransaction();
-        try {
+        $write = function () use ($userId, $tokenHash, $passwordFingerprint, $createdAt): void {
             $this->delete($userId);
-            $this->pdo->prepare("INSERT INTO {$this->table} (user_id, token_hash, password_fingerprint, created_at) VALUES (?, ?, ?, ?)")
-                ->execute([$userId, $tokenHash, $passwordFingerprint, $createdAt]);
-            $this->pdo->commit();
+            $this->execute(
+                "INSERT INTO {$this->table} (user_id, token_hash, password_fingerprint, created_at) VALUES (?, ?, ?, ?)",
+                [$userId, $tokenHash, $passwordFingerprint, $createdAt]
+            );
+        };
+
+        $database = $this->database();
+        if (!$database instanceof \PDO) {
+            $database->transaction($write);
+            return;
+        }
+
+        $database->beginTransaction();
+        try {
+            $write();
+            $database->commit();
         } catch (\Throwable $e) {
-            $this->pdo->rollBack();
+            $database->rollBack();
             throw $e;
         }
     }
 
     public function find(string $userId): ?array
     {
-        $statement = $this->pdo->prepare("SELECT token_hash, password_fingerprint, created_at FROM {$this->table} WHERE user_id = ?");
-        $statement->execute([$userId]);
-        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        $row = $this->execute("SELECT token_hash, password_fingerprint, created_at FROM {$this->table} WHERE user_id = ?", [$userId])
+            ->fetch(\PDO::FETCH_ASSOC);
 
         return is_array($row) ? [
             'token_hash'           => (string) $row['token_hash'],
@@ -58,6 +73,24 @@ final class DatabaseTokenRepository implements TokenRepository
 
     public function delete(string $userId): void
     {
-        $this->pdo->prepare("DELETE FROM {$this->table} WHERE user_id = ?")->execute([$userId]);
+        $this->execute("DELETE FROM {$this->table} WHERE user_id = ?", [$userId]);
+    }
+
+    private function database(): \PDO|\Luany\Database\Connection
+    {
+        return $this->database instanceof \Closure ? ($this->database)() : $this->database;
+    }
+
+    /** @param array<int, string|int> $bindings */
+    private function execute(string $sql, array $bindings): \PDOStatement
+    {
+        $database = $this->database();
+        if (!$database instanceof \PDO) {
+            return $database->execute($sql, $bindings);
+        }
+        $statement = $database->prepare($sql);
+        $statement->execute($bindings);
+
+        return $statement;
     }
 }
