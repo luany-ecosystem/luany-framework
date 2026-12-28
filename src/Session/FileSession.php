@@ -74,6 +74,9 @@ class FileSession implements SessionInterface, ResetsAfterRequest
 
     private bool $lazy = false;
 
+    /** Flash data gets old once per request, however often the session is opened. */
+    private bool $aged = false;
+
     /** @var array<string, mixed> */
     private array $options;
 
@@ -152,7 +155,10 @@ class FileSession implements SessionInterface, ResetsAfterRequest
         }
 
         $this->started = true;
-        $this->ageFlashData();
+        if (!$this->aged) {
+            $this->aged = true;
+            $this->ageFlashData();
+        }
     }
 
     /**
@@ -186,6 +192,7 @@ class FileSession implements SessionInterface, ResetsAfterRequest
     public function set(string $key, mixed $value): void
     {
         $this->open(true);
+        unset($_SESSION['_flash']['old'][$key]); // it would hide the new value
         $_SESSION[$key] = $value;
     }
 
@@ -208,7 +215,13 @@ class FileSession implements SessionInterface, ResetsAfterRequest
         if (!$this->open(false)) {
             return;
         }
-        unset($_SESSION[$key]);
+        unset($_SESSION[$key], $_SESSION['_flash']['old'][$key], $_SESSION['_flash']['new'][$key]);
+    }
+
+    /** Whether this request flashed something for the next one. */
+    public function hasNewFlash(): bool
+    {
+        return $this->started && ($_SESSION['_flash']['new'] ?? []) !== [];
     }
 
     public function flash(string $key, mixed $value): void
@@ -251,6 +264,7 @@ class FileSession implements SessionInterface, ResetsAfterRequest
     public function resetAfterRequest(): void
     {
         $this->save();
+        $this->aged = false;
         if (session_status() !== PHP_SESSION_ACTIVE) {
             if (session_id() !== '') {
                 session_id('');
@@ -282,10 +296,17 @@ class FileSession implements SessionInterface, ResetsAfterRequest
         return $data;
     }
 
+    /** Delete the visitor's session and its cookie, whether or not this request had opened it. */
     public function destroy(): void
     {
+        $this->open(false);
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_destroy();
+            if (!headers_sent()) {
+                $cookie = $this->cookieParams();
+                unset($cookie['lifetime']);
+                setcookie((string) session_name(), '', ['expires' => 1] + $cookie);
+            }
         }
         $_SESSION = [];
         $this->started = false;
@@ -300,6 +321,15 @@ class FileSession implements SessionInterface, ResetsAfterRequest
     {
         if (headers_sent()) {
             return;
+        }
+
+        // The server must keep a session as long as the browser keeps its cookie,
+        // and must delete old ones: Debian and Ubuntu turn PHP's own clean-up off
+        // and only clean the system's session directory.
+        ini_set('session.gc_maxlifetime', (string) max((int) ini_get('session.gc_maxlifetime'), (int) $this->options['lifetime']));
+        if ($this->savePath !== '' && (int) ini_get('session.gc_probability') === 0) {
+            ini_set('session.gc_probability', '1');
+            ini_set('session.gc_divisor', '1000');
         }
 
         ini_set('session.use_strict_mode', $this->options['strict_mode'] ? '1' : '0');

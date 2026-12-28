@@ -262,7 +262,7 @@ if (!function_exists('validate')) {
      *              ValidationException which the Kernel converts to a redirect
      *              (or a 422 JSON response when the request expects JSON).
      *
-     * Old input never contains password*, _token, csrf_token or _method
+     * Old input never contains passwords, tokens or secrets
      * (see ValidationException::$dontFlash).
      *
      * Without $redirectTo the Referer is used only when it points to the
@@ -292,10 +292,14 @@ if (!function_exists('validate')) {
             return $v->validated();
         }
 
-        /** @var \Luany\Framework\Contracts\SessionInterface $session */
-        $session = app('session');
-        $session->flash('errors', $v->errors());
-        $session->flash('_old_input', \Luany\Framework\Exceptions\ValidationException::filterOldInput($data));
+        // A JSON client gets the errors in the response: no session for it.
+        $accept = $_SERVER['HTTP_ACCEPT'] ?? '';
+        if (!(is_string($accept) && str_contains($accept, 'application/json')) && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== 'XMLHttpRequest') {
+            /** @var \Luany\Framework\Contracts\SessionInterface $session */
+            $session = app('session');
+            $session->flash('errors', $v->errors());
+            $session->flash('_old_input', \Luany\Framework\Exceptions\ValidationException::filterOldInput($data));
+        }
 
         $url = $redirectTo !== ''
             ? $redirectTo

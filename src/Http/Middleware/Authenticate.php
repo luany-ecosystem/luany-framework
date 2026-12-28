@@ -32,7 +32,8 @@ class Authenticate implements MiddlewareInterface
         }
 
         if (strtoupper($request->method()) === 'GET') {
-            $auth->setIntended($request->uri());
+            $query = http_build_query($request->queryParams());
+            $auth->setIntended($request->uri() . ($query === '' ? '' : '?' . $query));
         }
 
         return Response::redirect($this->loginPath());

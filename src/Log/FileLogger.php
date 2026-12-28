@@ -105,11 +105,12 @@ class FileLogger extends AbstractLogger
             $line .= ' ' . ($json === false ? '{}' : $json);
         }
 
-        if ($exception instanceof \Throwable) {
+        for ($i = 0; $exception instanceof \Throwable && $i < 5; $exception = $exception->getPrevious(), $i++) {
             $line .= sprintf(
-                "\n[exception] %s: %s in %s:%d\n%s",
+                "\n[%s] %s: %s in %s:%d\n%s",
+                $i === 0 ? 'exception' : 'caused by',
                 get_class($exception),
-                $exception->getMessage(),
+                str_replace(["\r", "\n"], ['\\r', '\\n'], $exception->getMessage()),
                 $exception->getFile(),
                 $exception->getLine(),
                 $exception->getTraceAsString()

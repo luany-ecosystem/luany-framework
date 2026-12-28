@@ -232,7 +232,7 @@ class PageCacheTest extends PageCacheTestCase
         $store->newEpoch();
         $this->assertNotSame($epoch, $store->epoch());
 
-        $page = ['status' => 200, 'headers' => [], 'body' => str_repeat('x', 200), 'expires' => time() + 60, 'epoch' => 'e', 'versions' => []];
+        $page = ['status' => 200, 'headers' => [], 'csrf' => null, 'body' => str_repeat('x', 200), 'expires' => time() + 60, 'epoch' => 'e', 'versions' => []];
         $store->put('one', $page);
         $store->put('two', $page);
         $store->put('old', ['expires' => time() - 1] + $page);

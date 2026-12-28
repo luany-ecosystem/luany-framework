@@ -38,6 +38,13 @@ final class SignedUrl
             $params['expires'] = time() + $expiresIn;
         }
 
+        foreach (array_keys($params) as $name) {
+            // PHP receives "user.id" and "user id" as "user_id": the link could never be valid.
+            if (preg_match('/[ .\[\x00]/', (string) $name) === 1) {
+                throw new \InvalidArgumentException("Signed URL parameter [{$name}] cannot contain a dot, a space or [.");
+            }
+        }
+
         $query = self::query($params);
         $params['signature'] = $this->signature($path, $query);
 
@@ -65,11 +72,17 @@ final class SignedUrl
 
     public function hasValidSignature(Request $request): bool
     {
-        return $this->verify($request->uri(), $request->queryParams());
+        // In a sub-folder, route() signs the whole path and uri() has none of it.
+        return $this->verify($request->uri(), $request->queryParams())
+            || $this->verify((string) $request->server('REQUEST_URI', $request->uri()), $request->queryParams());
     }
 
     private function signature(string $path, string $query): string
     {
+        // "/a b/", "/a%20b" and "https://site/a%20b" are the same path to the request that arrives.
+        $path = (string) preg_replace_callback('/[^\x21-\x7E]/', static fn (array $m): string => rawurlencode($m[0]), $path);
+        $path = Request::normalisePath($path);
+
         return hash_hmac('sha256', $path . '?' . $query, $this->key);
     }
 

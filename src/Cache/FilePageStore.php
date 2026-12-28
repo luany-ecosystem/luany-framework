@@ -85,7 +85,7 @@ final class FilePageStore
     }
 
     /**
-     * @return array{status: int, headers: array<string, string>, body: string, expires: int, epoch: string, versions: array<string, string>}|null
+     * @return array{status: int, headers: array<string, string>, body: string, csrf: ?string, expires: int, epoch: string, versions: array<string, string>}|null
      */
     public function get(string $key): ?array
     {
@@ -111,7 +111,7 @@ final class FilePageStore
     }
 
     /**
-     * @param array{status: int, headers: array<string, string>, body: string, expires: int, epoch: string, versions: array<string, string>} $page
+     * @param array{status: int, headers: array<string, string>, body: string, csrf: ?string, expires: int, epoch: string, versions: array<string, string>} $page
      */
     public function put(string $key, array $page): void
     {
@@ -184,14 +184,34 @@ final class FilePageStore
     private function write(string $file, string $content): void
     {
         $dir = dirname($file);
-        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
-            throw new \RuntimeException("Page cache directory could not be created: {$dir}");
-        }
+        self::makeDirectory($dir);
 
         $tmp = $file . '.' . bin2hex(random_bytes(6)) . '.tmp';
         if (@file_put_contents($tmp, $content) === false || !@rename($tmp, $file)) {
             @unlink($tmp);
             throw new \RuntimeException("Page cache file could not be written: {$file}");
+        }
+    }
+
+    /**
+     * With the permissions and group of the directory above, whatever the
+     * umask: `luany migrate` run by the deploy user must not leave a directory
+     * the web server cannot write to.
+     */
+    private static function makeDirectory(string $dir): void
+    {
+        if (is_dir($dir)) {
+            return;
+        }
+        $parent = dirname($dir);
+        if ($parent !== $dir) {
+            self::makeDirectory($parent);
+        }
+        if (@mkdir($dir, 0775)) {
+            @chgrp($dir, (int) @filegroup($parent));
+            @chmod($dir, ((int) @fileperms($parent) & 07777) | 0700);
+        } elseif (!is_dir($dir)) {
+            throw new \RuntimeException("Page cache directory could not be created: {$dir}");
         }
     }
 
@@ -206,6 +226,7 @@ final class FilePageStore
             && is_int($page['status'] ?? null)
             && is_array($page['headers'] ?? null)
             && is_string($page['body'] ?? null)
+            && array_key_exists('csrf', $page) // stored before 1.18: another placeholder
             && is_int($page['expires'] ?? null)
             && is_string($page['epoch'] ?? null)
             && is_array($page['versions'] ?? null);

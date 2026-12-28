@@ -155,6 +155,8 @@ class Application implements ApplicationInterface, ContainerInterface
      */
     public function bind(string $abstract, callable|string|null $concrete = null): void
     {
+        // The last binding wins, whatever the kind of the earlier one.
+        unset($this->instances[$abstract], $this->scoped[$abstract], $this->singletonFactories[$abstract]);
         $this->bindings[$abstract] = $this->normalizeConcrete($abstract, $concrete);
     }
 
@@ -166,6 +168,12 @@ class Application implements ApplicationInterface, ContainerInterface
     {
         unset($this->instances[$abstract], $this->scoped[$abstract]);
         $this->singletonFactories[$abstract] = $this->normalizeConcrete($abstract, $concrete);
+    }
+
+    /** Forget a built service: the next make() builds it again. */
+    public function forgetInstance(string $abstract): void
+    {
+        unset($this->instances[$abstract]);
     }
 
     /**
@@ -590,7 +598,8 @@ class Application implements ApplicationInterface, ContainerInterface
             } catch (CircularDependencyException $e) {
                 throw $e;
             } catch (ContainerException $e) {
-                if ($parameter->isDefaultValueAvailable() || $parameter->allowsNull()) {
+                // Optional only when nothing is bound: a binding that fails is an error to see.
+                if (!$this->has($type) && ($parameter->isDefaultValueAvailable() || $parameter->allowsNull())) {
                     break;
                 }
                 throw new ContainerException(

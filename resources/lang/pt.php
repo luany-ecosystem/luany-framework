@@ -14,6 +14,7 @@ return [
     'validation.date'            => 'O campo :field tem de ser uma data válida.',
     'validation.after'           => 'O campo :field tem de ser uma data depois de :date.',
     'validation.before'          => 'O campo :field tem de ser uma data antes de :date.',
+    'validation.date_format'     => 'O campo :field tem de ser uma data no formato :format.',
     'validation.after_or_equal'  => 'O campo :field tem de ser uma data igual ou posterior a :date.',
     'validation.before_or_equal' => 'O campo :field tem de ser uma data igual ou anterior a :date.',
     'validation.min.numeric'     => 'O campo :field tem de ser pelo menos :min.',
