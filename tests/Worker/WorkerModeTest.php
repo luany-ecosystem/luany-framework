@@ -148,9 +148,10 @@ PHP);
     {
         $scenario = $this->scenario();
         $calls    = 0;
-        $this->assertNoStateLeaks($this->app(), function (int $round) use ($scenario, &$calls): array {
+        $now      = time(); // read once: a new second between two calls would compile the layout again too
+        $this->assertNoStateLeaks($this->app(), function (int $round) use ($scenario, $now, &$calls): array {
             foreach (['layouts/main', 'page'] as $view) { // the last time, only the page
-                touch($this->base . "/views/{$view}.lte", time() - ($view === 'page' && $calls === 2 ? 50 : 100));
+                touch($this->base . "/views/{$view}.lte", $now - ($view === 'page' && $calls === 2 ? 50 : 100));
             }
             $calls++;
             clearstatcache();
