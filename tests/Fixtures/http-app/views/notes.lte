@@ -1,0 +1,3 @@
+@if(get_flash())<p>flash</p>@endif
+<ul>@foreach($notes as $note)<li>{{ $note['title'] }}</li>@endforeach</ul>
+<form>@csrf</form>

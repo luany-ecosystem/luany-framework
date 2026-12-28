@@ -112,6 +112,9 @@ class Kernel implements KernelInterface
     /** Whether any route uses the page cache (known once the routes are loaded). */
     private ?bool $hasCachedRoutes = null;
 
+    /** @var (\Closure(\Throwable): void)|null */
+    private ?\Closure $exceptionCallback = null;
+
     /** PSR-15 middleware interface and luany/core's adapter (core 1.3+), referenced by name. */
     private const PSR15_MIDDLEWARE = 'Psr\\Http\\Server\\MiddlewareInterface';
     private const PSR15_ADAPTER    = 'Luany\\Core\\Psr\\Psr15Middleware';
@@ -254,6 +257,10 @@ class Kernel implements KernelInterface
      */
     protected function handleException(\Throwable $e, ?Request $request = null): Response
     {
+        if ($this->exceptionCallback !== null) {
+            ($this->exceptionCallback)($e);
+        }
+
         $wantsJson = $request !== null && $request->expectsJson();
 
         if ($e instanceof ValidationException) {
@@ -363,6 +370,18 @@ class Kernel implements KernelInterface
             $status,
             ['Content-Type' => 'text/html; charset=UTF-8'] + $headers
         );
+    }
+
+    /**
+     * Called with every exception a request throws, before it becomes a
+     * response. If the callback throws, handle() throws too. For tests
+     * (Testing\TestCase); production code belongs in the Handler.
+     *
+     * @param (\Closure(\Throwable): void)|null $callback
+     */
+    public function onException(?\Closure $callback): void
+    {
+        $this->exceptionCallback = $callback;
     }
 
     /**
