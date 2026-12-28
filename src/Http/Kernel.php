@@ -105,8 +105,15 @@ class Kernel implements KernelInterface
 
     private bool $booted = false;
 
+    private ?string $timezone = null;
+
+    private int $reconnects = 0;
+
     /** Whether any route uses the page cache (known once the routes are loaded). */
     private ?bool $hasCachedRoutes = null;
+
+    /** @var (\Closure(\Throwable): void)|null */
+    private ?\Closure $exceptionCallback = null;
 
     /** PSR-15 middleware interface and luany/core's adapter (core 1.3+), referenced by name. */
     private const PSR15_MIDDLEWARE = 'Psr\\Http\\Server\\MiddlewareInterface';
@@ -122,6 +129,7 @@ class Kernel implements KernelInterface
             return;
         }
 
+        $this->hideErrorsFromVisitors();
         $this->registerConfig();
         $this->configureTrustedProxies();
         $this->registerSession();
@@ -137,7 +145,36 @@ class Kernel implements KernelInterface
         $this->app->bootProviders();
         $this->configurePresenceVerifier(); // after providers: they may bind 'db' or set their own
 
+        // What a request changes with config([...]) ends with the request.
+        $config = $this->app->make('config');
+        if ($config instanceof Config) {
+            $config->keep();
+        }
+        $this->timezone = date_default_timezone_get();
+
         $this->booted = true;
+    }
+
+    /**
+     * Outside debug mode, PHP must not print warnings and traces (paths, SQL)
+     * in the page: display_errors is on when there is no php.ini. They go to
+     * PHP's error log; what a request throws goes to the application's log.
+     */
+    private function hideErrorsFromVisitors(): void
+    {
+        if (in_array(PHP_SAPI, ['cli', 'phpdbg'], true) || env('APP_DEBUG', false)) {
+            return;
+        }
+        ini_set('display_errors', '0');
+        ini_set('log_errors', '1');
+
+        // Thrown outside handle(): a provider, a route file, a response being sent.
+        set_exception_handler(function (\Throwable $e): void {
+            $this->logException($e);
+            if (!headers_sent()) {
+                Response::serverError()->send();
+            }
+        });
     }
 
     public function handle(Request $request): Response
@@ -147,22 +184,13 @@ class Kernel implements KernelInterface
         }
 
         // Only routes marked ->cache() pay for the page cache; apps without one pay nothing.
-        $pages = $this->pageCache();
-        if ($pages === null
-            || !($this->hasCachedRoutes ??= Route::router()->hasCachedRoutes())
-            || (Route::router()->match($request)['cache'] ?? null) === null) {
-            return $this->dispatch($request);
+        // The page itself comes from the cache around the route's action: see registerPageCache().
+        if (($this->hasCachedRoutes ??= Route::router()->hasCachedRoutes())
+            && (Route::router()->match($request)['cache'] ?? null) !== null) {
+            $this->pageCache()?->prepare($request);
         }
 
-        $cached = $pages->lookup($request);
-        if ($cached !== null) {
-            return $cached;
-        }
-
-        $pages->begin($request);
-        $response = $this->dispatch($request);
-
-        return $pages->finish($request, $response, $this->untrackedDatabase($pages));
+        return $this->dispatch($request);
     }
 
     /**
@@ -184,7 +212,7 @@ class Kernel implements KernelInterface
     {
         try {
             if (empty($this->middleware)) {
-                return Route::handle($request);
+                return $this->route($request);
             }
 
             return (new Pipeline())
@@ -192,7 +220,7 @@ class Kernel implements KernelInterface
                 ->through($this->resolveMiddleware($this->middleware))
                 ->then(function (Request $req) {
                     try {
-                        return Route::handle($req);
+                        return $this->route($req);
                     } catch (\Throwable $e) {
                         return $this->handleException($e, $req);
                     }
@@ -200,6 +228,15 @@ class Kernel implements KernelInterface
         } catch (\Throwable $e) {
             return $this->handleException($e, $request);
         }
+    }
+
+    private function route(Request $request): Response
+    {
+        if ($request->hasMalformedJson()) {
+            throw new HttpException(400, 'The request body is not valid JSON.');
+        }
+
+        return Route::handle($request);
     }
 
     /**
@@ -220,10 +257,20 @@ class Kernel implements KernelInterface
      */
     protected function handleException(\Throwable $e, ?Request $request = null): Response
     {
+        if ($this->exceptionCallback !== null) {
+            ($this->exceptionCallback)($e);
+        }
+
         $wantsJson = $request !== null && $request->expectsJson();
 
         if ($e instanceof ValidationException) {
             if ($wantsJson) {
+                // validate() flashed them for the next page; a JSON client got them here.
+                $session = $this->resolvedInstance('session');
+                if ($session instanceof SessionInterface) {
+                    $session->forget('errors');
+                    $session->forget('_old_input');
+                }
                 return Response::json([
                     'message' => $e->getMessage(),
                     'errors'  => $e->getErrors(),
@@ -326,6 +373,18 @@ class Kernel implements KernelInterface
     }
 
     /**
+     * Called with every exception a request throws, before it becomes a
+     * response. If the callback throws, handle() throws too. For tests
+     * (Testing\TestCase); production code belongs in the Handler.
+     *
+     * @param (\Closure(\Throwable): void)|null $callback
+     */
+    public function onException(?\Closure $callback): void
+    {
+        $this->exceptionCallback = $callback;
+    }
+
+    /**
      * After the response is sent: close the session (written to disk now,
      * not at process exit) and run the AfterResponse jobs.
      *
@@ -379,6 +438,19 @@ class Kernel implements KernelInterface
         }
 
         AfterResponse::discard();
+
+        if ($this->timezone !== null && date_default_timezone_get() !== $this->timezone) {
+            date_default_timezone_set($this->timezone);
+        }
+
+        // The connection was lost and opened again: [db] may still hold the old one.
+        $connection = $this->resolvedInstance('connection');
+        if ($connection instanceof \Luany\Database\Connection && $connection->reconnects() !== $this->reconnects) {
+            $this->reconnects = $connection->reconnects();
+            if ($this->resolvedInstance('db') instanceof \PDO) {
+                $this->app->forgetInstance('db');
+            }
+        }
 
         if ($error !== null) {
             throw $error;
@@ -696,33 +768,28 @@ class Kernel implements KernelInterface
             return new PasswordBroker(
                 $auth->provider(),
                 $hasher,
-                new DatabaseTokenRepository($this->pdo()),
+                new DatabaseTokenRepository(fn (): object => $this->database()),
                 new FileRateLimiter($app->storagePath('rate-limits')),
                 defer: static fn (callable $job) => AfterResponse::run($job),
             );
         });
     }
 
-    /** The application's PDO ('db', 'connection' or PDO binding). */
-    private function pdo(): \PDO
+    /** The application's database, asked for each time it is used: a Connection, or a PDO. */
+    private function database(): object
     {
-        foreach (['db', 'connection', \PDO::class] as $id) {
-            if (!$this->app->has($id)) {
-                continue;
-            }
-            $entry = $this->app->make($id);
-            if ($entry instanceof \PDO) {
+        // The Connection first: it opens itself again when the server closed it (worker mode).
+        foreach (['connection', 'db', \PDO::class] as $id) {
+            $entry = $this->app->has($id) ? $this->app->make($id) : null;
+            if ($entry instanceof \PDO || $entry instanceof \Luany\Database\Connection) {
                 return $entry;
             }
             if (is_object($entry) && method_exists($entry, 'getPdo')) {
-                $pdo = $entry->getPdo();
-                if ($pdo instanceof \PDO) {
-                    return $pdo;
-                }
+                return $entry->getPdo();
             }
         }
 
-        throw new \LogicException('No PDO connection: bind [db] to use password reset tokens.');
+        throw new \LogicException('No database connection available: bind [connection] or [db] to use the unique / exists rules and password reset tokens.');
     }
 
     /**
@@ -864,24 +931,7 @@ class Kernel implements KernelInterface
             return;
         }
 
-        Validator::setPresenceVerifier(new DatabasePresenceVerifier(function (): \PDO {
-            foreach (['db', 'connection', \PDO::class] as $id) {
-                if (!$this->app->has($id)) {
-                    continue;
-                }
-                $entry = $this->app->make($id);
-                if ($entry instanceof \PDO) {
-                    return $entry;
-                }
-                if (is_object($entry) && method_exists($entry, 'getPdo')) {
-                    $pdo = $entry->getPdo();
-                    if ($pdo instanceof \PDO) {
-                        return $pdo;
-                    }
-                }
-            }
-            throw new \LogicException('No PDO connection available for the unique / exists validation rules.');
-        }));
+        Validator::setPresenceVerifier(new DatabasePresenceVerifier(fn (): object => $this->database()));
     }
 
     /**
@@ -934,17 +984,34 @@ class Kernel implements KernelInterface
         $get = fn (string $key, string $env, mixed $default): mixed => ($config instanceof Config ? $config->get($key) : null) ?? env($env, $default);
 
         $enabled = filter_var($get('cache.pages.enabled', 'PAGE_CACHE', true), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        Route::router()->aroundAction(null);
         if ($enabled === false) {
             return;
         }
 
-        $this->registerDefault('page_cache', PageCache::class, function (Application $app) use ($get): PageCache {
+        Route::router()->aroundAction(function (Request $request, \Closure $action): Response {
+            $settings = $request->attribute('route')['cache'] ?? null;
+            $pages    = is_array($settings) ? $this->pageCache() : null;
+
+            return $pages === null
+                ? $action()
+                : $pages->around($request, $settings, $action, fn (): ?string => $this->untrackedDatabase($pages));
+        });
+        $reported = false;
+        $report   = function (\Throwable $e) use (&$reported): void {
+            if (!$reported) { // once per process: every request would say the same
+                $reported = true;
+                $this->logException($e);
+            }
+        };
+
+        $this->registerDefault('page_cache', PageCache::class, function (Application $app) use ($get, $report): PageCache {
             $path = (string) $get('cache.pages.path', 'PAGE_CACHE_PATH', '');
             $path = $path === '' ? $app->storagePath('cache/pages')
                 : (str_starts_with($path, '/') || preg_match('#^[A-Za-z]:[\\\\/]#', $path) ? $path : $app->basePath($path));
             $store = new FilePageStore($path, max(1, (int) $get('cache.pages.max_mb', 'PAGE_CACHE_MAX_MB', 256)) * 1024 * 1024);
 
-            $recorder = interface_exists(\Luany\Database\QueryObserver::class) ? new QueryRecorder($store) : null;
+            $recorder = interface_exists(\Luany\Database\QueryObserver::class) ? new QueryRecorder($store, $report) : null;
             [$locale, , $supported] = $this->localeSettings($app);
 
             return new PageCache(
@@ -958,6 +1025,7 @@ class Kernel implements KernelInterface
                     return $csrf instanceof CsrfToken ? $csrf : null;
                 },
                 $this->sessionCookieName($app),
+                $report,
             );
         });
 
@@ -994,6 +1062,9 @@ class Kernel implements KernelInterface
 
         $data = $session->all();
         unset($data[CsrfToken::SESSION_KEY]);
+        if (method_exists($session, 'hasNewFlash') && $session->hasNewFlash()) {
+            return 'flashes a message';
+        }
 
         return $data === [] ? null : 'session holds data';
     }

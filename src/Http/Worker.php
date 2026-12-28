@@ -57,8 +57,8 @@ final class Worker
         $kernel->boot();
 
         $handler = static function () use ($kernel): void {
-            $request = Request::fromGlobals();
             try {
+                $request = Request::fromGlobals();
                 $response = $kernel->handle($request);
                 $response->send();
                 $kernel->terminate($request, $response);

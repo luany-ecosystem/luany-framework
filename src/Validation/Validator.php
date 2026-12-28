@@ -20,7 +20,8 @@ namespace Luany\Framework\Validation;
  *                            the validated value is cast to bool, and an ABSENT field
  *                            becomes false (unchecked checkbox) unless 'sometimes' is used
  *   array                  — field must be an array
- *   date                   — parseable date (strtotime)
+ *   date                   — a date that exists, in a format strtotime() reads
+ *   date_format:d/m/Y      — a date written exactly like that
  *   after:{date|field}     — date after the given date or other field's value
  *   before:{date|field}    — date before the given date or other field's value
  *   after_or_equal / before_or_equal
@@ -66,6 +67,9 @@ namespace Luany\Framework\Validation;
  *
  * Unknown rule names throw \InvalidArgumentException (a typo must never
  * silently disable validation). Register extra named rules with extend().
+ *
+ * Nested data: 'address.city' and 'items.*.qty' (every item). Errors use the
+ * full name ('items.0.qty'); validated() keeps the shape of the input.
  *
  * Except for required, confirmed and boolean, rules skip null/'' values —
  * combine with 'required' to make a field mandatory.
@@ -162,7 +166,7 @@ class Validator
         'required', 'sometimes', 'nullable', 'string', 'email', 'integer', 'numeric',
         'boolean', 'array', 'date', 'after', 'before', 'after_or_equal', 'before_or_equal',
         'min', 'max', 'between', 'digits', 'in', 'not_in', 'regex', 'not_regex', 'url',
-        'confirmed', 'same', 'different', 'unique', 'exists', 'file', 'image', 'mimes',
+        'date_format', 'confirmed', 'same', 'different', 'unique', 'exists', 'file', 'image', 'mimes',
     ];
 
     /**
@@ -180,6 +184,7 @@ class Validator
         'booleano'        => 'boolean',
         'lista'           => 'array',
         'data'            => 'date',
+        'formato_data'    => 'date_format',
         'depois'          => 'after',
         'antes'           => 'before',
         'depois_ou_igual' => 'after_or_equal',
@@ -237,11 +242,14 @@ class Validator
      */
     protected static $uploadedFileVerifier = null;
 
+    /** The field being validated has rules for what is inside it ('items' with 'items.*.qty'). */
+    private bool $hasNestedRules = false;
+
     /** @var array<int, string> Rule names of the field being validated. */
     private array $fieldRules = [];
 
     /** Rules whose parameter is taken verbatim (not split on commas). */
-    private const RAW_PARAM_RULES = ['regex', 'not_regex'];
+    private const RAW_PARAM_RULES = ['regex', 'not_regex', 'date_format'];
 
     private const BOOL_TRUE  = [true, 1, '1', 'true', 'on', 'yes'];
     private const BOOL_FALSE = [false, 0, '0', 'false', 'off', 'no'];
@@ -388,12 +396,109 @@ class Validator
         $this->validatedData = [];
         $this->ran = true;
 
-        foreach ($this->rules as $field => $definition) {
-            $field   = (string) $field;
-            $rules   = $this->parseRules($definition, $field);
-            $names   = array_column(array_filter($rules, 'is_array'), 'name');
-            $present = array_key_exists($field, $this->data);
-            $value   = $this->data[$field] ?? null;
+        foreach ($this->rules as $pattern => $definition) {
+            $rules = $this->parseRules($definition, (string) $pattern);
+            $this->hasNestedRules = $this->hasRulesUnder((string) $pattern);
+            foreach ($this->fieldsOf((string) $pattern) as $field) {
+                $this->validateField($field, $rules);
+            }
+        }
+    }
+
+    /**
+     * The fields a rule key stands for: 'items.*.qty' → items.0.qty, items.1.qty…
+     *
+     * @return list<string>
+     */
+    private function fieldsOf(string $pattern): array
+    {
+        if (!str_contains($pattern, '*') || array_key_exists($pattern, $this->data)) {
+            return [$pattern];
+        }
+
+        $fields = [''];
+        foreach (explode('.', $pattern) as $segment) {
+            $next = [];
+            foreach ($fields as $field) {
+                $prefix = $field === '' ? '' : $field . '.';
+                if ($segment !== '*') {
+                    $next[] = $prefix . $segment;
+                    continue;
+                }
+                [, $list] = $field === '' ? [true, $this->data] : $this->find($field);
+                foreach (is_array($list) ? array_keys($list) : [] as $key) {
+                    $next[] = $prefix . $key;
+                }
+            }
+            $fields = $next;
+        }
+
+        return $fields;
+    }
+
+    /**
+     * @return array{0: bool, 1: mixed} whether 'address.city' is in the data, and its value
+     */
+    private function find(string $field): array
+    {
+        return self::findIn($this->data, $field);
+    }
+
+    /**
+     * @param  array<int|string, mixed> $data
+     * @return array{0: bool, 1: mixed}
+     */
+    private static function findIn(array $data, string $field): array
+    {
+        if (array_key_exists($field, $data)) {
+            return [true, $data[$field]];
+        }
+
+        $value = $data;
+        foreach (explode('.', $field) as $key) {
+            if (!is_array($value) || !array_key_exists($key, $value)) {
+                return [false, null];
+            }
+            $value = $value[$key];
+        }
+
+        return [true, $value];
+    }
+
+    /** ['address' => ['city' => …]] for 'address.city', as in the data. */
+    private function accept(string $field, mixed $value): void
+    {
+        if (array_key_exists($field, $this->data) || !str_contains($field, '.')) {
+            $this->validatedData[$field] = $value;
+            return;
+        }
+
+        $target = &$this->validatedData;
+        foreach (explode('.', $field) as $key) {
+            if (!is_array($target)) {
+                $target = [];
+            }
+            $target = &$target[$key];
+        }
+        $target = $value;
+    }
+
+    private function hasRulesUnder(string $pattern): bool
+    {
+        foreach (array_keys($this->rules) as $other) {
+            if (str_starts_with((string) $other, $pattern . '.')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<int, array{name: string, params: array<int, string>}|Rule|\Closure> $rules */
+    private function validateField(string $field, array $rules): void
+    {
+            $names = array_column(array_filter($rules, 'is_array'), 'name');
+            [$present, $value] = $this->find($field);
 
             // A file input left empty is submitted as UPLOAD_ERR_NO_FILE — treat it as no value.
             if (self::isFileArray($value) && (int) $value['error'] === UPLOAD_ERR_NO_FILE) {
@@ -404,20 +509,25 @@ class Validator
 
             // 'sometimes' — absent fields are not validated at all.
             if (!$present && in_array('sometimes', $names, true)) {
-                continue;
+                return;
             }
 
             // 'nullable' — empty values are accepted as null without running other rules.
             if (in_array('nullable', $names, true) && ($value === null || $value === '')) {
                 if ($present) {
-                    $this->validatedData[$field] = null;
+                    $this->accept($field, null);
                 }
-                continue;
+                return;
             }
 
             $fieldErrors = [];
 
             foreach ($rules as $rule) {
+                // Your own rules and the database only see values the rules before them accepted.
+                if ($fieldErrors !== [] && (!is_array($rule) || in_array($rule['name'], ['unique', 'exists'], true) || isset(static::$extensions[$rule['name']]))) {
+                    continue;
+                }
+
                 $error = is_array($rule)
                     ? $this->validateRule($field, $value, $rule)
                     : $this->validateCustom($field, $value, $rule);
@@ -429,16 +539,22 @@ class Validator
 
             if (!empty($fieldErrors)) {
                 $this->errors[$field] = $fieldErrors;
-                continue;
+                return;
             }
 
             if (in_array('boolean', $names, true)) {
                 // Absent or empty boolean field (e.g. unchecked checkbox) → false.
-                $this->validatedData[$field] = $this->toBool($value);
+                $this->accept($field, $this->toBool($value));
+            } elseif ($present && $this->hasNestedRules && is_array($value)) {
+                // Only what has rules of its own is validated data: an extra
+                // `items.0.is_admin` must not come along with 'items'.
+                [$accepted] = self::findIn($this->validatedData, $field);
+                if (!$accepted) {
+                    $this->accept($field, []);
+                }
             } elseif ($present) {
-                $this->validatedData[$field] = $value;
+                $this->accept($field, $value);
             }
-        }
     }
 
     /**
@@ -525,6 +641,7 @@ class Validator
             'boolean'         => $this->validateBoolean($field, $value),
             'array'           => $this->validateArray($field, $value),
             'date'            => $this->validateDate($field, $value),
+            'date_format'     => $this->validateDateFormat($field, $value, $params),
             'after'           => $this->validateDateComparison($field, $value, $params, 'after'),
             'before'          => $this->validateDateComparison($field, $value, $params, 'before'),
             'after_or_equal'  => $this->validateDateComparison($field, $value, $params, 'after_or_equal'),
@@ -834,13 +951,69 @@ class Validator
         return $time === false ? null : $time;
     }
 
+    /** A day that exists: not "2024-02-30", "0000-00-00", "+1 week" or a time zone letter. */
+    private static function isDate(mixed $value): bool
+    {
+        if ($value instanceof \DateTimeInterface) {
+            return true;
+        }
+        if (!is_string($value) || strtotime($value) === false) {
+            return false;
+        }
+        $parts = date_parse($value);
+
+        return $parts['error_count'] === 0 && $parts['warning_count'] === 0 && self::isWeekdayOf($parts)
+            && is_int($parts['year']) && is_int($parts['month']) && is_int($parts['day'])
+            && checkdate($parts['month'], $parts['day'], max(1, $parts['year']));
+    }
+
+    /**
+     * Nothing relative ("+1 week"), except the weekday of that very date ("Mon, 28 Dec 2026").
+     *
+     * @param array<string, mixed> $parts of date_parse()
+     */
+    private static function isWeekdayOf(array $parts): bool
+    {
+        $relative = $parts['relative'] ?? [];
+        if ($relative === []) {
+            return true;
+        }
+        $weekday = $relative['weekday'] ?? null;
+        unset($relative['weekday']);
+
+        return $weekday !== null && array_filter($relative) === []
+            && is_int($parts['year']) && is_int($parts['month']) && is_int($parts['day'])
+            && (int) gmdate('w', (int) gmmktime(12, 0, 0, $parts['month'], $parts['day'], $parts['year'])) === $weekday;
+    }
+
+    /** A time of day: 08:00 or 08:00:30. */
+    private static function isTime(mixed $value): bool
+    {
+        return is_string($value) && preg_match('/^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/D', $value) === 1;
+    }
+
+    /** @param array<int, string> $params */
+    private function validateDateFormat(string $field, mixed $value, array $params): ?string
+    {
+        if ($this->isEmpty($value)) {
+            return null;
+        }
+        $this->requireParams('date_format', $params, 1);
+
+        // The same text when written back: createFromFormat() alone accepts 31/02.
+        $date = is_string($value) ? \DateTimeImmutable::createFromFormat('!' . $params[0], $value) : false;
+
+        return $date !== false && $date->format($params[0]) === $value ? null
+            : $this->msg('date_format', $field, ['format' => $params[0]], 'The :field field must be a date in the format :format.');
+    }
+
     private function validateDate(string $field, mixed $value): ?string
     {
         if ($this->isEmpty($value)) {
             return null;
         }
 
-        return $this->timestamp($value) === null ? $this->msg('date', $field, [], 'The :field field must be a valid date.') : null;
+        return !self::isDate($value) ? $this->msg('date', $field, [], 'The :field field must be a valid date.') : null;
     }
 
     /** @param array<int, string> $params */
@@ -854,9 +1027,13 @@ class Validator
         $reference = $params[0];
 
         // Parameter may name another input field.
-        $other = array_key_exists($reference, $this->data) ? $this->data[$reference] : $reference;
+        // A text that is a date, such as today, is never one: a client could send a field with that name.
+        $isField = array_key_exists($reference, $this->rules)
+            || (strtotime($reference) === false && array_key_exists($reference, $this->data));
+        $other   = $isField ? $this->find($reference)[1] : $reference;
 
-        $time      = $this->timestamp($value);
+        // A time is compared with another time (or now), not with a day.
+        $time      = self::isDate($value) || (self::isTime($value) && !self::isDate($other)) ? $this->timestamp($value) : null;
         $threshold = $this->timestamp($other);
 
         $label = str_replace('_', ' ', $operator);
@@ -921,6 +1098,9 @@ class Validator
 
         $result = @preg_match($params[0], (string) $value);
 
+        if ($result === false && preg_last_error() === PREG_BAD_UTF8_ERROR) {
+            return $this->msg('regex', $field, [], 'The :field field format is invalid.');
+        }
         if ($result === false) {
             throw new \InvalidArgumentException("Invalid regular expression [{$params[0]}] for field [{$field}].");
         }
@@ -951,7 +1131,7 @@ class Validator
         }
 
         $this->requireParams($same ? 'same' : 'different', $params, 1);
-        $other = $this->data[$params[0]] ?? null;
+        $other = $this->find($params[0])[1];
 
         if ($same && $value !== $other) {
             return $this->msg('same', $field, ['other' => $params[0]], 'The :field field must match :other.');
@@ -966,7 +1146,7 @@ class Validator
 
     private function validateConfirmed(string $field, mixed $value): ?string
     {
-        $confirmation = $this->data["{$field}_confirmation"] ?? null;
+        $confirmation = $this->find("{$field}_confirmation")[1];
 
         if ($value !== $confirmation) {
             return $this->msg('confirmed', $field, [], 'The :field confirmation does not match.');
@@ -980,6 +1160,10 @@ class Validator
     {
         if ($value === null || $value === '') {
             return null;
+        }
+
+        if (!is_scalar($value)) {
+            return $this->msg('invalid', $field, [], 'The :field field is invalid.');
         }
 
         $table  = $params[0] ?? '';

@@ -6,6 +6,58 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+**Security release.** The page cache of 1.17 has serious defects (first four points under "Page cache"). If you cannot update now, set `PAGE_CACHE=false` in `.env`. Needs luany/core 1.6.
+
+### Security
+- **Page cache**
+  - **Middleware was skipped for a cached page**: API keys, rate limits, CORS and any check of your own did not run. The cache now wraps only the route's action, so every middleware runs on every request, cached or not.
+  - **A visitor's CSRF token could be stolen** through text written by users: the placeholder in cached pages was a public constant. Each stored page now has its own random one, and only pages that printed a token get one.
+  - **One `HEAD` request emptied the page for everyone** until it expired. `HEAD` is never stored.
+  - **A page that read a cookie, a header or the visitor's address was served to everybody.** It is not stored now, unless the route names what it depends on: `->cache(ttl: 600, vary: ['cookie:currency', 'header:X-Country'])`. The same goes for a request attribute set by middleware that read one; there, `vary` also takes `attribute:currency`. What middleware passes on in another way (`config()`, a singleton, a value shared with the views) cannot be noticed: name its cookie or header in `vary`.
+- Login took a different time for emails that do not exist: the dummy hash now uses the configured algorithm and cost.
+- Changing or resetting a password ends the sessions opened with the old one. After users change their own password, call `auth()->login($user)` to keep them signed in. Sessions opened before this version stay valid.
+- `auth()->logout()` clears the whole session: a cart or a draft no longer waits for the next person.
+- `session()->destroy()` did nothing when the session had not been used earlier in the request.
+- Outside debug mode, PHP warnings and exceptions thrown while booting reached the visitor with file paths. They go to the logs.
+- `after:today` could be bypassed by sending a field named `today`.
+- `validate()` never keeps passwords, tokens or secrets as old input, whatever the prefix (`current_password`, `senha`, `reset_token`, `api_key`), and keeps nothing for JSON clients.
+- `APP_DEBUG=off` and `no` turned debug on.
+- The page opened after login must be a path of this site (`/\host` was accepted), and keeps its query string.
+- Line breaks in exception messages could forge log records. The causes of an exception are logged too.
+
+### Fixed
+- **A page cache directory that cannot be written broke every database write**: a 500 after the row was saved. The failure is reported once and the app goes on without the cache. New directories take the permissions of the one above.
+- **Worker mode:** after the database closed an idle connection, `unique`, `exists` and password resets failed until the worker restarted. Changes made with `config([...])` or to the time zone lasted beyond the request. The first email after a quiet period was lost.
+- A page that calls `flash()` while rendering is not cached.
+- **Validation**
+  - `date` accepted days that do not exist (`2024-02-30`), `+1 week` and `a`. A weekday must be the right one (`Mon, 28 Dec 2026`). A week without a day (`2026-W10`, from `<input type="week">`) is no longer a date: check it with `regex:/^\d{4}-W\d{2}$/`.
+  - `items.*.qty` and `address.city` work (`*` was ignored and nested fields were always missing).
+  - Arrays or invalid UTF-8 where text was expected gave a 500 with your own rules, `regex`, `unique` and `exists`; they fail validation now. Your rules and the database only see values that passed the rules before them.
+- A malformed JSON body gets a 400.
+- An action with an optional parameter (`show(int $id, bool $draft = false)`) received the request object in it, and failed.
+- Sessions: the `lifetime` option also applies on the server (it only changed the cookie), and old files are removed where PHP's own cleanup is off (Debian, Ubuntu). A flash message read before `save()` was lost; `set()` and `forget()` apply to flashed keys.
+- Signed URLs work with accents, spaces, a trailing slash and full URLs. Parameter names PHP rewrites (`user.id`) throw when signing.
+- Container: the last binding wins also for `bind()` after `singleton()`. A nullable dependency whose binding fails throws instead of becoming `null`.
+- Translations: `:names` is no longer replaced by `:name` plus "s".
+
+### Added
+- **HTTP tests.** Extend `Luany\Framework\Testing\TestCase`:
+  ```php
+  $this->actingAs($user)->post('/posts', ['title' => 'Hello'])->assertRedirect('/posts');
+  $this->get('/posts')->assertOk()->assertSee('Hello');
+  $this->assertDatabaseHas('posts', ['title' => 'Hello']);
+  ```
+  Requests go through the whole application (middleware, session, CSRF, errors) without a server.
+- `date_format:d/m/Y` (also `formato_data:`).
+- `Kernel::onException()`, `Application::forgetInstance()`, `Hasher::dummy()`.
+
+### Changed
+- Pages stored by 1.17 are ignored and stored again.
+- `ValidationException::$dontFlash` accepts `*text*` (contains).
+- `PageCache::lookup()`, `begin()`, `finish()` and `CSRF_PLACEHOLDER` are gone (the Kernel was their only caller).
+
 ## [1.17.1] — 2026-12-28
 
 ### Fixed
@@ -14,7 +66,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [1.17.0] — 2026-12-27
 
-**Automatic page cache** (Luany_Performance_v1 P4). Mark a route with `->cache(ttl: 600)`. Its page is stored the first time and served from the cache until the data it shows changes. There are no cache keys to manage: the framework knows what each page read from the database and forgets exactly the pages a write affects. A page served from the cache costs about 20 µs in the application, or about 100 µs when it contains a CSRF token (the visitor's session is opened). On a typical listing (3 queries, the skeleton layout with its token) that is about 30× faster than rendering it. *(Corrected on 2026-12-28: the figures first published, 15–45 µs and 45–57×, left out the cost of the session.)*
+**Automatic page cache** (Luany_Performance_v1 P4). Mark a route with `->cache(ttl: 600)`. Its page is stored the first time and served from the cache until the data it shows changes. There are no cache keys to manage: the framework knows what each page read from the database and forgets exactly the pages a write affects. *(Corrected on 2026-12-28: the gains published here, up to 57×, came from a benchmark whose query had no index. With one, a typical listing is 4–5× faster inside the application and serves 2.4–3.2× more requests per second in classic mode.)*
 
 ### Added
 - **Page cache** for routes marked `->cache(ttl: …, tags: […])` (luany/core 1.5).

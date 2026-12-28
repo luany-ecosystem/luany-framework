@@ -15,11 +15,16 @@ use Luany\Framework\Contracts\SessionInterface;
  * The session id is regenerated on login and logout (no fixation) and the
  * password is checked in constant time against a dummy hash when the user
  * does not exist (no user enumeration by timing).
+ *
+ * A session is only good for the password it was opened with: changing or
+ * resetting it signs the user out everywhere. After a user changes their own
+ * password, call login($user) to keep them signed in here.
  */
 class AuthManager
 {
     public const SESSION_KEY  = '_auth_user_id';
     public const INTENDED_KEY = '_auth_intended';
+    public const PASSWORD_KEY = '_auth_password';
 
     private ?object $user = null;
     private bool $resolved = false;
@@ -70,7 +75,7 @@ class AuthManager
         }
 
         $user = $this->provider->retrieveByCredentials($credentials);
-        $hash = $user !== null ? $this->provider->passwordOf($user) : self::dummyHash();
+        $hash = $user !== null ? $this->provider->passwordOf($user) : $this->hasher->dummy();
 
         if (!$this->hasher->check($password, $hash) || $user === null) {
             return null;
@@ -87,6 +92,7 @@ class AuthManager
     {
         $this->session->regenerate();
         $this->session->set(self::SESSION_KEY, $this->provider->idOf($user));
+        $this->session->set(self::PASSWORD_KEY, $this->fingerprint($user));
         $this->user     = $user;
         $this->resolved = true;
         $this->changed();
@@ -94,7 +100,10 @@ class AuthManager
 
     public function logout(): void
     {
-        $this->session->forget(self::SESSION_KEY);
+        // Everything: a cart or a draft must not wait for the next person on this browser.
+        foreach (array_keys($this->session->all()) as $key) {
+            $this->session->forget((string) $key);
+        }
         $this->session->regenerate();
         $this->user     = null;
         $this->resolved = true;
@@ -106,7 +115,16 @@ class AuthManager
         if (!$this->resolved) {
             $this->resolved = true;
             $id = $this->session->get(self::SESSION_KEY);
-            $this->user = is_int($id) || is_string($id) ? $this->provider->retrieveById($id) : null;
+            $user = is_int($id) || is_string($id) ? $this->provider->retrieveById($id) : null;
+
+            // Sessions opened before 1.18 have no fingerprint: they stay valid.
+            $password = $user !== null ? $this->session->get(self::PASSWORD_KEY) : null;
+            if ($user !== null && is_string($password) && !hash_equals($password, $this->fingerprint($user))) {
+                $this->session->forget(self::SESSION_KEY);
+                $this->session->forget(self::PASSWORD_KEY);
+                $user = null;
+            }
+            $this->user = $user;
         }
 
         return $this->user;
@@ -141,7 +159,8 @@ class AuthManager
         $url = $this->session->get(self::INTENDED_KEY);
         $this->session->forget(self::INTENDED_KEY);
 
-        return is_string($url) && str_starts_with($url, '/') && !str_starts_with($url, '//') ? $url : $default;
+        // One "/" and nothing browsers read as another: "//host", "/\host", "/\t/host".
+        return is_string($url) && preg_match('#^/(?![/\\\\])[^\x00-\x1F\\\\]*$#', $url) === 1 ? $url : $default;
     }
 
     public function hasher(): Hasher
@@ -161,10 +180,9 @@ class AuthManager
         }
     }
 
-    private static function dummyHash(): string
+    /** Changes when the password does. */
+    private function fingerprint(object $user): string
     {
-        static $hash = null;
-
-        return $hash ??= password_hash(bin2hex(random_bytes(8)), PASSWORD_BCRYPT);
+        return hash('sha256', 'luany-session:' . $this->provider->passwordOf($user));
     }
 }

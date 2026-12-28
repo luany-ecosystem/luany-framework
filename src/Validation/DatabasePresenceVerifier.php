@@ -14,11 +14,12 @@ final class DatabasePresenceVerifier implements PresenceVerifierInterface
 {
     private const IDENTIFIER = '/^[A-Za-z_][A-Za-z0-9_]*$/';
 
-    /** @var \PDO|\Closure(): \PDO */
+    /** @var \PDO|\Closure(): (\PDO|\Luany\Database\Connection) */
     private \PDO|\Closure $pdo;
 
     /**
-     * @param \PDO|\Closure(): \PDO $pdo A connection, or a factory resolved on first use
+     * @param \PDO|\Closure(): (\PDO|\Luany\Database\Connection) $pdo A connection, or a closure that returns the
+     *        current one, called for each check: a worker's connection may be opened again
      */
     public function __construct(\PDO|\Closure $pdo)
     {
@@ -36,8 +37,9 @@ final class DatabasePresenceVerifier implements PresenceVerifierInterface
             return 0;
         }
 
-        $pdo   = $this->pdo();
-        $quote = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'pgsql' ? '"' : '`';
+        $database = $this->database();
+        $driver   = $database instanceof \PDO ? $database->getAttribute(\PDO::ATTR_DRIVER_NAME) : $database->getDriverName();
+        $quote    = $driver === 'pgsql' ? '"' : '`';
 
         $wrappedColumn = $this->wrap($column, $quote);
 
@@ -56,23 +58,33 @@ final class DatabasePresenceVerifier implements PresenceVerifierInterface
             $bindings[] = $ignoreValue;
         }
 
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($bindings);
+        try {
+            if ($database instanceof \PDO) {
+                $stmt = $database->prepare($sql);
+                $stmt->execute($bindings);
+            } else {
+                $stmt = $database->execute($sql, $bindings);
+            }
+        } catch (\PDOException $e) {
+            // PostgreSQL refuses to compare a value of another type (22P02, 22003):
+            // no row can have it.
+            if (str_starts_with((string) $e->getCode(), '22')) {
+                return 0;
+            }
+            throw $e;
+        }
 
         return (int) $stmt->fetchColumn();
     }
 
-    private function pdo(): \PDO
+    private function database(): \PDO|\Luany\Database\Connection
     {
-        if ($this->pdo instanceof \Closure) {
-            $resolved = ($this->pdo)();
-            if (!$resolved instanceof \PDO) {
-                throw new \LogicException('The presence verifier factory must return a PDO instance.');
-            }
-            $this->pdo = $resolved;
+        $database = $this->pdo instanceof \Closure ? ($this->pdo)() : $this->pdo;
+        if (!$database instanceof \PDO && !$database instanceof \Luany\Database\Connection) {
+            throw new \LogicException('The presence verifier factory must return a PDO or Connection instance.');
         }
 
-        return $this->pdo;
+        return $database;
     }
 
     private function wrap(string $identifier, string $quote, bool $allowSchema = false): string

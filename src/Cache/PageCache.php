@@ -10,42 +10,45 @@ use Luany\Framework\Security\CsrfToken;
 /**
  * Automatic page cache for routes marked with ->cache(ttl: …).
  *
- * A page is stored when it was rendered for an anonymous visitor: GET, status
- * 200, no cookie set, a session holding nothing but the CSRF token, nothing
- * written to the database. It is stored with the tags of everything it read (QueryRecorder)
- * and the versions those tags had before the reads. It is served while the
- * epoch, every one of those versions and its TTL still hold — that is, until
- * the data it shows changes through the application.
+ * It wraps the route's action, inside every middleware: authentication, rate
+ * limits, CORS and the rest run for each request, and what they add to a
+ * response is never stored.
+ *
+ * A page is stored when the action rendered it for an anonymous visitor: GET,
+ * status 200, no cookie set, a session holding nothing but the CSRF token,
+ * nothing written to the database, and no cookie, header or address of the
+ * visitor read from the Request (unless ->cache(vary: …) names it), nor an
+ * attribute set by middleware that read one. It is
+ * stored with the tags of everything it read (QueryRecorder) and the versions
+ * those tags had before the reads. It is served while the epoch, every one of
+ * those versions and its TTL still hold — that is, until the data it shows
+ * changes through the application.
  *
  * In debug mode stored pages are checked but never served: templates change
  * without changing data, so the page is always rendered and X-Luany-Cache
  * says what production would do (hit, miss or bypass with the reason).
  *
- * Variants: scheme, host, path, query string, locale, and HTML vs JSON.
- * Requests with an Authorization header, or whose session holds anything but
- * the CSRF token (signed in, flash messages, old input, a cart…), are never
- * served from or stored in the cache.
+ * Variants: scheme, host, path, query string, locale, HTML vs JSON, and what
+ * the route names in vary.
  *
- * CSRF: while a page is recorded, csrf_token() returns a placeholder and
- * touches no session; the stored page keeps the placeholder, and every
- * response — the one that stored it, and each one served from it — carries
- * the visitor's own token in its place.
+ * CSRF: while a page is recorded, csrf_token() returns a random placeholder
+ * and touches no session. The stored page keeps it, and every response
+ * carries the visitor's own token in its place. The placeholder is new for
+ * each recording and never sent to anyone, so text written by users cannot
+ * contain it.
+ *
+ * A store that cannot be read or written turns the cache off for the request
+ * and is reported; it never breaks a page or a database write.
  */
 final class PageCache implements ResetsAfterRequest
 {
     public const HEADER = 'X-Luany-Cache';
 
-    /** Stands for the visitor's CSRF token in stored pages. Survives HTML, URL and JSON escaping. */
-    public const CSRF_PLACEHOLDER = '__luany_csrf_token__';
+    /** Known to every visitor through the address bar, or already in the key. */
+    private const SHARED_READS = ['header:host', 'attribute:route'];
 
-    private ?string $key = null;
-
+    /** The epoch when the request started, before anything was read. */
     private ?string $epoch = null;
-
-    private ?string $bypass = null;
-
-    /** Debug mode: the stored page was valid, but the page is rendered anyway. */
-    private bool $debugHit = false;
 
     /** The CSRF service in placeholder mode while a page is recorded. */
     private ?CsrfToken $placeholding = null;
@@ -55,6 +58,7 @@ final class PageCache implements ResetsAfterRequest
      * @param (\Closure(): ?string)|null      $visitor       why the visitor's session makes the page personal, or null
      * @param (\Closure(): ?CsrfToken)|null   $csrf          the CSRF service, when the app has one
      * @param string                          $sessionCookie its Set-Cookie is the session's, judged by $visitor
+     * @param (\Closure(\Throwable): void)|null $report      told when the store cannot be used
      */
     public function __construct(
         private readonly FilePageStore $store,
@@ -64,6 +68,7 @@ final class PageCache implements ResetsAfterRequest
         private readonly ?\Closure $visitor = null,
         private readonly ?\Closure $csrf = null,
         private readonly string $sessionCookie = 'PHPSESSID',
+        private readonly ?\Closure $report = null,
     ) {}
 
     public function store(): FilePageStore
@@ -77,132 +82,160 @@ final class PageCache implements ResetsAfterRequest
     }
 
     /**
-     * The stored page for $request, when there is one that is still valid.
+     * Before the middleware of a request to a cached route: what they read
+     * from the database may end up in the page (a menu shared with the views),
+     * and so may what they read about the visitor (a request attribute).
      */
-    public function lookup(Request $request): ?Response
+    public function prepare(Request $request): void
     {
-        if ($this->reasonNotToCache($request, withSession: false) !== null) {
-            return null;
-        }
-
-        $page = $this->store->get($this->key($request));
-        if ($page === null) {
-            return null;
-        }
-
-        if ($page['expires'] <= time()
-            || !hash_equals($page['epoch'], $this->store->epoch())
-            || $this->store->versions(array_map('strval', array_keys($page['versions']))) !== $page['versions']
-            || ($this->visitor !== null && ($this->visitor)() !== null)) { // last: it may open the session
-            return null;
-        }
-
-        if ($this->debug) {
-            $this->debugHit = true; // rendered anyway: the template may have changed
-            return null;
-        }
-
-        return new Response($request->method() === 'HEAD' ? '' : $this->personalise($page['body']), $page['status'], $page['headers']);
+        $request->trackReads();
+        $this->epoch = $this->attempt(fn (): string => $this->store->epoch());
+        $this->recorder?->start();
     }
 
     /**
-     * Start recording what the request reads, when its page could be stored.
+     * The page of a cached route: stored, or rendered by $action (and stored
+     * when nothing makes it personal).
+     *
+     * @param array{ttl?: int, tags?: array<int, string>, vary?: array<int, string>} $settings of ->cache()
+     * @param \Closure(): Response $action
+     * @param \Closure(): ?string  $untracked why the database reads could not be recorded, if they could not
      */
-    public function begin(Request $request): void
+    public function around(Request $request, array $settings, \Closure $action, \Closure $untracked): Response
     {
-        $debugHit = $this->debugHit; // set by lookup() for this same request
-        $this->clear();
-        $this->debugHit = $debugHit;
-        $this->bypass = $this->reasonNotToCache($request);
+        try {
+            // Null: a middleware passed on a request of its own, so nobody knows what it read.
+            $before = $request->isTrackingReads() ? $request->reads() : null;
+            $bypass = $this->reasonNotToCache($request);
+            if ($bypass !== null) {
+                return $this->bypassed($action(), $bypass);
+            }
 
-        if ($this->bypass !== null) {
-            return;
+            if ($this->epoch === null) {
+                $this->prepare($request);
+            }
+            $epoch = $this->epoch;
+            if ($epoch === null) {
+                return $this->bypassed($action(), 'the store cannot be used (see the log)');
+            }
+
+            $vary = array_map(self::readName(...), $settings['vary'] ?? []);
+            $key  = $this->attempt(fn (): string => $this->key($request, $vary));
+            if ($key === null) {
+                return $this->bypassed($action(), 'an attribute in vary cannot be part of a key (see the log)');
+            }
+            $page = $this->attempt(fn (): ?array => $this->valid($key));
+            if ($page !== null && !$this->debug) {
+                return new Response($request->method() === 'HEAD' ? '' : $this->personalise($page['body'], $page['csrf']), $page['status'], $page['headers']);
+            }
+            if ($request->method() === 'HEAD') {
+                return $this->bypassed($action(), 'HEAD: only GET pages are stored'); // its body is not the page's
+            }
+
+            return $this->record($request, $settings, $vary, $before, $key, $epoch, $action, $untracked, $page !== null);
+        } finally {
+            $this->stopPlaceholding();
+            $this->recorder?->stop();
+            $this->epoch = null;
         }
+    }
 
-        $this->key = $this->key($request);
-        $this->epoch = $this->store->epoch();
-        $this->recorder?->start();
+    /**
+     * @param array{ttl?: int, tags?: array<int, string>, vary?: array<int, string>} $settings
+     * @param array<int, string> $vary
+     * @param list<string>|null  $before what the middleware read about the visitor; null: unknown
+     * @param \Closure(): Response $action
+     * @param \Closure(): ?string  $untracked
+     */
+    private function record(Request $request, array $settings, array $vary, ?array $before, string $key, string $epoch, \Closure $action, \Closure $untracked, bool $stored): Response
+    {
+        $this->recorder?->forgetWrites(); // those of the middleware do not make the page the result of an action
 
+        $placeholder = null;
         $csrf = $this->csrf !== null ? ($this->csrf)() : null;
         if ($csrf instanceof CsrfToken) {
-            $csrf->usePlaceholder(self::CSRF_PLACEHOLDER);
+            $placeholder = '__luany_csrf_' . bin2hex(random_bytes(16)) . '__';
+            $csrf->usePlaceholder($placeholder);
             $this->placeholding = $csrf;
         }
-    }
 
-    /**
-     * Store the page when the matched route asked for it and nothing makes it
-     * personal. Returns the response, with X-Luany-Cache headers in debug mode.
-     *
-     * @param string|null $untracked why the database reads could not be recorded, if they could not
-     */
-    public function finish(Request $request, Response $response, ?string $untracked = null): Response
-    {
-        $this->placeholding?->usePlaceholder(null);
-        $this->placeholding = null;
+        $cookies = $this->cookiesSent();
+        $request->trackReads();
+        $response = $action();
+        $this->stopPlaceholding();
 
-        $route = $request->attribute('route');
-        $settings = is_array($route) ? ($route['cache'] ?? null) : null;
-        $recording = $this->key !== null;
-        $versions = $this->recorder?->versions() ?? [];
-        $wrote = $this->recorder?->wrote() ?? false;
-        $debugHit = $this->debugHit;
-        $this->recorder?->stop();
+        $reads  = $this->visitorReads($request->reads(), $before, $vary);
+        $reason = match (true) {
+            $response->getStatusCode() !== 200 => 'status ' . $response->getStatusCode(),
+            $response->getCookies() !== [] || $this->cookiesSent() !== $cookies => 'sets a cookie',
+            $reads !== []                      => 'reads ' . implode(', ', $reads) . ' (one page for each value: ->cache(vary: [...]))',
+            default                            => ($this->visitor !== null ? ($this->visitor)() : null) // anything the page put in the session
+                ?? ($this->recorder?->wrote() ? 'wrote to the database' : null)
+                ?? $untracked(),
+        };
 
-        if (!is_array($settings)) {
-            $this->clear();
-            return $this->personaliseResponse($response);
-        }
+        $body = $response->getBody();
+        $used = $placeholder !== null && str_contains($body, $placeholder) ? $placeholder : null;
 
-        $reason = $this->bypass;
-        // The session after the page rendered: anything the page put in it makes it personal.
-        $personal = $reason === null && $recording && $this->visitor !== null ? ($this->visitor)() : null;
         if ($reason === null) {
-            $reason = match (true) {
-                !$recording                        => 'not recorded',
-                $response->getStatusCode() !== 200 => 'status ' . $response->getStatusCode(),
-                $response->getCookies() !== [] || $this->setsCookies() => 'sets a cookie',
-                $personal !== null                 => $personal,
-                $wrote                             => 'wrote to the database',
-                $untracked !== null                => $untracked,
-                default                            => null,
-            };
-        }
-
-        if ($reason !== null) {
-            $this->clear();
-            $response = $this->personaliseResponse($response);
-            return $this->debug ? $response->header(self::HEADER, 'bypass')->header(self::HEADER . '-Reason', $reason) : $response;
-        }
-
-        $tags = array_map(static fn (mixed $tag): string => 'tag:' . $tag, (array) ($settings['tags'] ?? []));
-        $versions += $this->store->versions($tags);
-        ksort($versions);
-
-        $headers = [];
-        foreach ($response->getHeaders() as $name => $value) {
-            if (stripos((string) $name, self::HEADER) !== 0) {
+            $versions = $this->recorder?->versions() ?? [];
+            $headers  = [];
+            foreach ($response->getHeaders() as $name => $value) {
                 $headers[(string) $name] = (string) $value;
+            }
+            $kept = $this->attempt(function () use ($settings, $key, $epoch, $headers, $body, $used, &$versions): bool {
+                $versions += $this->store->versions(array_map(static fn (mixed $tag): string => 'tag:' . $tag, $settings['tags'] ?? []));
+                ksort($versions);
+                $this->store->put($key, [
+                    'status'   => 200,
+                    'headers'  => $headers,
+                    'body'     => $body,
+                    'csrf'     => $used,
+                    'expires'  => time() + max(1, (int) ($settings['ttl'] ?? 60)),
+                    'epoch'    => $epoch,
+                    'versions' => $versions,
+                ]);
+
+                return true;
+            });
+            if ($kept === null) {
+                $reason = 'the store cannot be used (see the log)';
+            } elseif ($this->debug) {
+                $response->header(self::HEADER, $stored ? 'hit (rendered anyway: debug mode)' : 'miss');
+                $response->header(self::HEADER . '-Tags', self::shortList(array_keys($versions)));
             }
         }
 
-        $this->store->put((string) $this->key, [
-            'status'   => 200,
-            'headers'  => $headers,
-            'body'     => $response->getBody(),
-            'expires'  => time() + max(1, (int) ($settings['ttl'] ?? 60)),
-            'epoch'    => (string) $this->epoch,
-            'versions' => $versions,
-        ]);
-        $this->clear();
-        $response = $this->personaliseResponse($response);
-
-        if ($this->debug) {
-            $response->header(self::HEADER, $debugHit ? 'hit (rendered anyway: debug mode)' : 'miss');
-            $response->header(self::HEADER . '-Tags', self::shortList(array_keys($versions)));
+        if ($used !== null) {
+            $response->body($this->personalise($body, $used));
         }
 
-        return $response;
+        return $reason !== null ? $this->bypassed($response, $reason) : $response;
+    }
+
+    /**
+     * What the page read that another visitor may have otherwise. An attribute
+     * counts when middleware read something about the visitor: it may come from
+     * that, and even its absence may ("no beta cookie").
+     *
+     * @param list<string>       $reads
+     * @param list<string>|null  $before
+     * @param array<int, string> $vary
+     * @return list<string>
+     */
+    private function visitorReads(array $reads, ?array $before, array $vary): array
+    {
+        $reads      = array_diff($reads, $vary, self::SHARED_READS);
+        $attributes = array_filter($reads, static fn (string $read): bool => str_starts_with($read, 'attribute:'));
+        $before     = array_filter(
+            array_diff($before ?? ['a request of its own'], $vary, self::SHARED_READS),
+            static fn (string $read): bool => !str_starts_with($read, 'attribute:')
+        );
+
+        return array_values(array_map(
+            static fn (string $read): string => str_starts_with($read, 'attribute:') ? $read . ' (middleware used ' . implode(', ', $before) . ')' : $read,
+            $before === [] ? array_diff($reads, $attributes) : $reads
+        ));
     }
 
     /**
@@ -222,40 +255,70 @@ final class PageCache implements ResetsAfterRequest
 
     public function resetAfterRequest(): void
     {
-        $this->placeholding?->usePlaceholder(null);
-        $this->placeholding = null;
-        $this->clear();
+        $this->stopPlaceholding();
+        $this->epoch = null;
         $this->recorder?->reset();
     }
 
-    /** The visitor's CSRF token in place of the placeholder (starts their session if needed). */
-    private function personalise(string $body): string
+    /**
+     * The stored page for $key while it still holds.
+     *
+     * @return array{status: int, headers: array<string, string>, body: string, csrf: ?string, expires: int, epoch: string, versions: array<string, string>}|null
+     */
+    private function valid(string $key): ?array
     {
-        if (!str_contains($body, self::CSRF_PLACEHOLDER)) {
+        $page = $this->store->get($key);
+
+        return $page === null
+            || $page['expires'] <= time()
+            || !hash_equals($page['epoch'], $this->store->epoch())
+            || $this->store->versions(array_map('strval', array_keys($page['versions']))) !== $page['versions']
+            ? null : $page;
+    }
+
+    /** The visitor's CSRF token in place of the page's placeholder (starts their session if needed). */
+    private function personalise(string $body, ?string $placeholder): string
+    {
+        if ($placeholder === null) {
             return $body;
         }
         $csrf = $this->csrf !== null ? ($this->csrf)() : null;
 
-        return str_replace(self::CSRF_PLACEHOLDER, $csrf instanceof CsrfToken ? $csrf->token() : '', $body);
+        return str_replace($placeholder, $csrf instanceof CsrfToken ? $csrf->token() : '', $body);
     }
 
-    private function personaliseResponse(Response $response): Response
+    private function stopPlaceholding(): void
     {
-        $body = $response->getBody();
-        $personal = $this->personalise($body);
-
-        return $personal === $body ? $response : $response->body($personal);
+        $this->placeholding?->usePlaceholder(null);
+        $this->placeholding = null;
     }
 
-    private function clear(): void
+    private function bypassed(Response $response, string $reason): Response
     {
-        $this->key = null;
-        $this->epoch = null;
-        $this->bypass = null;
-        $this->debugHit = false;
+        return $this->debug ? $response->header(self::HEADER, 'bypass')->header(self::HEADER . '-Reason', $reason) : $response;
     }
 
-    private function reasonNotToCache(Request $request, bool $withSession = true): ?string
+    /**
+     * Use the store; when that fails, report it and return null.
+     *
+     * @template T
+     * @param \Closure(): T $use
+     * @return T|null
+     */
+    private function attempt(\Closure $use): mixed
+    {
+        try {
+            return $use();
+        } catch (\Throwable $e) {
+            if ($this->report !== null) {
+                ($this->report)($e);
+            }
+
+            return null;
+        }
+    }
+
+    private function reasonNotToCache(Request $request): ?string
     {
         if (!in_array($request->method(), ['GET', 'HEAD'], true)) {
             return 'method ' . $request->method();
@@ -264,13 +327,24 @@ final class PageCache implements ResetsAfterRequest
             return 'authorization header';
         }
 
-        return $withSession && $this->visitor !== null ? ($this->visitor)() : null;
+        return $this->visitor !== null ? ($this->visitor)() : null;
     }
 
-    private function key(Request $request): string
+    /** @param array<int, string> $vary */
+    private function key(Request $request, array $vary): string
     {
         $query = $request->queryParams();
         ksort($query);
+
+        $values = [];
+        foreach ($vary as $read) {
+            [$kind, $name] = explode(':', $read, 2);
+            $values[$read] = match ($kind) {
+                'cookie'    => $request->cookie($name),
+                'attribute' => $request->attribute($name),
+                default     => $request->header($name),
+            };
+        }
 
         return implode('|', [
             $request->isSecure() ? 'https' : 'http',
@@ -279,20 +353,29 @@ final class PageCache implements ResetsAfterRequest
             http_build_query($query),
             ($this->locale)($request),
             $request->expectsJson() ? 'json' : 'html',
+            ...($values === [] ? [] : [serialize($values)]),
         ]);
     }
 
-    /** A cookie other than the session's (whose content the visitor check judges). */
-    private function setsCookies(): bool
+    /** "header:X_Country" → "header:x-country", as Request::reads() names it. */
+    private static function readName(string $vary): string
+    {
+        return str_starts_with($vary, 'header:') ? strtolower(str_replace('_', '-', $vary)) : $vary;
+    }
+
+    /**
+     * The cookies PHP will send, except the session's (whose content the visitor check judges).
+     *
+     * @return list<string>
+     */
+    private function cookiesSent(): array
     {
         $session = 'set-cookie: ' . strtolower($this->sessionCookie) . '=';
-        foreach (headers_list() as $header) {
-            if (stripos($header, 'set-cookie:') === 0 && stripos($header, $session) !== 0) {
-                return true;
-            }
-        }
 
-        return false;
+        return array_values(array_filter(
+            headers_list(),
+            static fn (string $header): bool => stripos($header, 'set-cookie:') === 0 && stripos($header, $session) !== 0
+        ));
     }
 
     /** @param array<int, string> $tags */
