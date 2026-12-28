@@ -34,6 +34,9 @@ abstract class Handler
      */
     public const MODEL_NOT_FOUND = 'Luany\\Database\\ModelNotFoundException';
 
+    /** luany/core 1.6.1: the request itself is invalid, such as its Host header. */
+    public const BAD_REQUEST = 'Luany\\Core\\Exceptions\\BadRequestException';
+
     /**
      * Exception types that are never reported (expected HTTP outcomes).
      *
@@ -82,7 +85,7 @@ abstract class Handler
      */
     public function shouldReport(\Throwable $e): bool
     {
-        if (is_a($e, self::MODEL_NOT_FOUND)) {
+        if (is_a($e, self::MODEL_NOT_FOUND) || is_a($e, self::BAD_REQUEST)) {
             return false;
         }
 
@@ -158,6 +161,7 @@ abstract class Handler
             $e instanceof RouteNotFoundException    => 404,
             $e instanceof MethodNotAllowedException => 405,
             is_a($e, self::MODEL_NOT_FOUND)         => 404,
+            is_a($e, self::BAD_REQUEST)             => 400,
             default                                 => 500,
         };
     }

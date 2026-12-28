@@ -6,6 +6,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- `BadRequestException` of luany/core 1.6.1 (an invalid `Host` header in an application with PSR-7 or PSR-15) is answered with 400 and is not logged. It was a 500.
+
 ## [1.18.1] — 2026-12-28
 
 ### Fixed
