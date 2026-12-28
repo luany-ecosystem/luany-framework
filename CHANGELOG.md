@@ -32,7 +32,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Worker mode:** after the database closed an idle connection, `unique`, `exists` and password resets failed until the worker restarted. Changes made with `config([...])` or to the time zone lasted beyond the request. The first email after a quiet period was lost.
 - A page that calls `flash()` while rendering is not cached.
 - **Validation**
-  - `date` accepted days that do not exist (`2024-02-30`), `+1 week` and `a`. A weekday must be the right one (`Mon, 28 Dec 2026`).
+  - `date` accepted days that do not exist (`2024-02-30`), `+1 week` and `a`. A weekday must be the right one (`Mon, 28 Dec 2026`). A week without a day (`2026-W10`, from `<input type="week">`) is no longer a date: check it with `regex:/^\d{4}-W\d{2}$/`.
   - `items.*.qty` and `address.city` work (`*` was ignored and nested fields were always missing).
   - Arrays or invalid UTF-8 where text was expected gave a 500 with your own rules, `regex`, `unique` and `exists`; they fail validation now. Your rules and the database only see values that passed the rules before them.
 - A malformed JSON body gets a 400.
