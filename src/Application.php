@@ -483,11 +483,13 @@ class Application implements ApplicationInterface, ContainerInterface
             }
 
             // 3. By position
-            if ($queue !== []) {
-                $key = array_key_first($queue);
-                $arguments[] = $queue[$key];
+            foreach ($queue as $key => $value) {
+                if (is_object($value) && $this->takesOnlyPlainValues($parameter)) {
+                    continue; // the request is no value for `bool $draft = false` or `int $post`
+                }
+                $arguments[] = $value;
                 unset($queue[$key]);
-                continue;
+                continue 2;
             }
 
             // 4. Defaults
@@ -505,6 +507,15 @@ class Application implements ApplicationInterface, ContainerInterface
         }
 
         return $callable(...$arguments);
+    }
+
+    /** Whether the parameter is declared int, float, string, bool or array (nullable or not). */
+    private function takesOnlyPlainValues(\ReflectionParameter $parameter): bool
+    {
+        $type = $parameter->getType();
+
+        return $type instanceof \ReflectionNamedType
+            && in_array($type->getName(), ['int', 'float', 'string', 'bool', 'array'], true);
     }
 
     // ── Path helpers ──────────────────────────────────────────────────────────

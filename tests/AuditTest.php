@@ -315,6 +315,15 @@ class AuditTest extends TestCase
         $this->assertStringNotContainsString("\n[2026]", $log);
         $this->assertStringContainsString('[caused by] LogicException: the cause', $log);
     }
+
+    public function test_the_request_is_not_passed_to_plain_parameters(): void
+    {
+        $app     = new \Luany\Framework\Application(sys_get_temp_dir());
+        $request = new \Luany\Core\Http\Request('GET', '/');
+        $this->assertSame([7, false], $app->call(fn (int $id, bool $form = false) => [$id, $form], [$request, 'id' => 7]));
+        $this->assertSame(['7', null], $app->call(fn (string $post, ?array $x) => [$post, $x], [$request, 'id' => '7']));
+        $this->assertSame([$request, '7'], $app->call(fn ($r, $id) => [$r, $id], [$request, 'slug' => '7']), 'untyped: in order, as before');
+    }
 }
 
 final class AuditOptional

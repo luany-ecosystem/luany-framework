@@ -36,6 +36,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - `items.*.qty` and `address.city` work (`*` was ignored and nested fields were always missing).
   - Arrays or invalid UTF-8 where text was expected gave a 500 with your own rules, `regex`, `unique` and `exists`; they fail validation now. Your rules and the database only see values that passed the rules before them.
 - A malformed JSON body gets a 400.
+- An action with an optional parameter (`show(int $id, bool $draft = false)`) received the request object in it, and failed.
 - Sessions: the `lifetime` option also applies on the server (it only changed the cookie), and old files are removed where PHP's own cleanup is off (Debian, Ubuntu). A flash message read before `save()` was lost; `set()` and `forget()` apply to flashed keys.
 - Signed URLs work with accents, spaces, a trailing slash and full URLs. Parameter names PHP rewrites (`user.id`) throw when signing.
 - Container: the last binding wins also for `bind()` after `singleton()`. A nullable dependency whose binding fails throws instead of becoming `null`.
