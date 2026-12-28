@@ -242,6 +242,9 @@ class Validator
      */
     protected static $uploadedFileVerifier = null;
 
+    /** The field being validated has rules for what is inside it ('items' with 'items.*.qty'). */
+    private bool $hasNestedRules = false;
+
     /** @var array<int, string> Rule names of the field being validated. */
     private array $fieldRules = [];
 
@@ -395,6 +398,7 @@ class Validator
 
         foreach ($this->rules as $pattern => $definition) {
             $rules = $this->parseRules($definition, (string) $pattern);
+            $this->hasNestedRules = $this->hasRulesUnder((string) $pattern);
             foreach ($this->fieldsOf((string) $pattern) as $field) {
                 $this->validateField($field, $rules);
             }
@@ -437,11 +441,20 @@ class Validator
      */
     private function find(string $field): array
     {
-        if (array_key_exists($field, $this->data)) {
-            return [true, $this->data[$field]];
+        return self::findIn($this->data, $field);
+    }
+
+    /**
+     * @param  array<int|string, mixed> $data
+     * @return array{0: bool, 1: mixed}
+     */
+    private static function findIn(array $data, string $field): array
+    {
+        if (array_key_exists($field, $data)) {
+            return [true, $data[$field]];
         }
 
-        $value = $this->data;
+        $value = $data;
         foreach (explode('.', $field) as $key) {
             if (!is_array($value) || !array_key_exists($key, $value)) {
                 return [false, null];
@@ -468,6 +481,17 @@ class Validator
             $target = &$target[$key];
         }
         $target = $value;
+    }
+
+    private function hasRulesUnder(string $pattern): bool
+    {
+        foreach (array_keys($this->rules) as $other) {
+            if (str_starts_with((string) $other, $pattern . '.')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param array<int, array{name: string, params: array<int, string>}|Rule|\Closure> $rules */
@@ -521,6 +545,13 @@ class Validator
             if (in_array('boolean', $names, true)) {
                 // Absent or empty boolean field (e.g. unchecked checkbox) → false.
                 $this->accept($field, $this->toBool($value));
+            } elseif ($present && $this->hasNestedRules && is_array($value)) {
+                // Only what has rules of its own is validated data: an extra
+                // `items.0.is_admin` must not come along with 'items'.
+                [$accepted] = self::findIn($this->validatedData, $field);
+                if (!$accepted) {
+                    $this->accept($field, []);
+                }
             } elseif ($present) {
                 $this->accept($field, $value);
             }

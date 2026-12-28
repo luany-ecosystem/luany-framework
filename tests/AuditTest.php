@@ -316,6 +316,15 @@ class AuditTest extends TestCase
         $this->assertStringContainsString('[caused by] LogicException: the cause', $log);
     }
 
+    public function test_a_list_with_nested_rules_leaves_out_what_has_none(): void
+    {
+        $data  = ['items' => [['sku' => 'a', 'is_admin' => 1], ['sku' => 'b']], 'tags' => ['x', 'y'], 'none' => [], 'address' => ['city' => 'L', 'x' => 1]];
+        $rules = ['items' => 'required|array', 'items.*' => 'array', 'items.*.sku' => 'required', 'tags' => 'array', 'none' => 'array', 'none.*.a' => 'required', 'address.city' => 'required', 'address' => 'array'];
+        $clean = ['items' => [['sku' => 'a'], ['sku' => 'b']], 'tags' => ['x', 'y'], 'none' => [], 'address' => ['city' => 'L']];
+        $this->assertEquals($clean, Validator::make($data, $rules)->validated());
+        $this->assertEquals($clean, Validator::make($data, array_reverse($rules))->validated());
+    }
+
     public function test_the_request_is_not_passed_to_plain_parameters(): void
     {
         $app     = new \Luany\Framework\Application(sys_get_temp_dir());
