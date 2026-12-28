@@ -29,6 +29,7 @@ final class FilePageStore
     public function __construct(
         private readonly string $directory,
         private readonly int $maxBytes = 256 * 1024 * 1024,
+        private readonly int $pruneEvery = 200,
     ) {}
 
     public function directory(): string
@@ -117,8 +118,8 @@ final class FilePageStore
         $this->write($this->pageFile($key), serialize($page));
         unset($this->memory[$key]);
 
-        // Now and then, drop expired pages and keep the directory under its limit.
-        if (random_int(1, 200) === 1) {
+        // About once in $pruneEvery writes (0: never), drop expired pages and keep the directory under its limit.
+        if ($this->pruneEvery > 0 && random_int(1, $this->pruneEvery) === 1) {
             $this->prune();
         }
     }

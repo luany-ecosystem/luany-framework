@@ -219,7 +219,7 @@ class PageCacheTest extends PageCacheTestCase
 
     public function test_the_store_keeps_pages_and_versions_in_files(): void
     {
-        $store = new FilePageStore($this->base . '/store-test', maxBytes: 500);
+        $store = new FilePageStore($this->base . '/store-test', maxBytes: 500, pruneEvery: 0);
 
         $this->assertSame(['a' => FilePageStore::INITIAL], $store->versions(['a']));
         $store->bump(['a']);

@@ -27,4 +27,18 @@ class PageCacheWorkerTest extends PageCacheTestCase
             ];
         });
     }
+
+    /** The store empties its memory now and then (1 in 200 writes): that is not a leak, whatever path leads to it. */
+    public function test_pruning_the_page_store_between_requests_is_not_a_leak(): void
+    {
+        $this->assertNoStateLeaks($this->app, function (int $round): array {
+            page_cache()?->store()->prune();
+            $uri = $round === 1 ? '/products/1' : '/products/2';
+
+            return [
+                Visit::as('guest', new Request('GET', $uri, headers: ['Host' => 'shop.test'])),
+                Visit::as('guest', new Request('GET', $uri, headers: ['Host' => 'shop.test'])),
+            ];
+        });
+    }
 }

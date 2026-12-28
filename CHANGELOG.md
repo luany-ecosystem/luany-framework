@@ -6,9 +6,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- `StateLeakDetector` could report the page cache's memory as a leak when it was reached through `Model::$connection`: rarely (the store empties its memory about once in 200 writes), in apps with a database and cached routes. The page store is now recognised wherever it is reached from.
+- The page cache figures in the 1.17.0 notes left out the cost of opening the session; they are corrected below.
+
 ## [1.17.0] — 2026-12-27
 
-**Automatic page cache** (Luany_Performance_v1 P4). Mark a route with `->cache(ttl: 600)`. Its page is stored the first time and served from the cache until the data it shows changes. There are no cache keys to manage: the framework knows what each page read from the database and forgets exactly the pages a write affects. A page served from the cache costs about 15–45 µs in the application. On a typical listing (3 queries, the skeleton layout) that is 45–57× faster than rendering it.
+**Automatic page cache** (Luany_Performance_v1 P4). Mark a route with `->cache(ttl: 600)`. Its page is stored the first time and served from the cache until the data it shows changes. There are no cache keys to manage: the framework knows what each page read from the database and forgets exactly the pages a write affects. A page served from the cache costs about 20 µs in the application, or about 100 µs when it contains a CSRF token (the visitor's session is opened). On a typical listing (3 queries, the skeleton layout with its token) that is about 30× faster than rendering it. *(Corrected on 2026-12-28: the figures first published, 15–45 µs and 45–57×, left out the cost of the session.)*
 
 ### Added
 - **Page cache** for routes marked `->cache(ttl: …, tags: […])` (luany/core 1.5).

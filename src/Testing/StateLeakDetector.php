@@ -4,6 +4,7 @@ namespace Luany\Framework\Testing;
 
 use Luany\Core\Http\Response;
 use Luany\Framework\Application;
+use Luany\Framework\Cache\FilePageStore;
 use Luany\Framework\Http\Kernel;
 use Luany\Framework\Session\FileSession;
 
@@ -49,9 +50,6 @@ final class StateLeakDetector
         'Luany\\Database\\Relations\\Relation::$aliasCounter' => 'counter that keeps SQL aliases unique',
         'Luany\\Core\\RateLimit\\InMemoryRateLimiter::$store' => 'rate limits are per process by design',
         'Luany\\Database\\Cache\\SqlDependencies::$memo' => 'shapes of SQL statements already analysed',
-        'container[page_cache] ->store' => 'stored pages are shared by every visitor on purpose',
-        'container[page_cache] ->recorder ->store' => 'the same page store, seen from the query recorder',
-        'container[connection] ->observer ->store' => 'the same page store, seen from the database connection',
     ];
 
     private const MAX_DEPTH = 8;
@@ -266,6 +264,13 @@ final class StateLeakDetector
 
         if ($value instanceof \UnitEnum) {
             $out[$path] = $value::class . '::' . $value->name;
+            return;
+        }
+
+        if ($value instanceof FilePageStore) {
+            // Stored pages are shared by every visitor on purpose. Reached from the
+            // page cache, its recorder or any connection, so not matched by path.
+            $out[$path] = '(the page store)';
             return;
         }
 
