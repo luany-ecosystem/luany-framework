@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.18.1] — 2026-12-28
 
 ### Fixed
 - Boolean values now fail `min` and `max` validation rules, including `boolean|max:1`, instead of passing without a supported size.
