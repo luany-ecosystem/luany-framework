@@ -6,6 +6,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- Boolean values now fail `min` and `max` validation rules, including `boolean|max:1`, instead of passing without a supported size.
+
 ## [1.18.0] — 2026-12-28
 
 **Security release.** The page cache of 1.17 has serious defects (first four points under "Page cache"). If you cannot update now, set `PAGE_CACHE=false` in `.env`. Needs luany/core 1.6.
