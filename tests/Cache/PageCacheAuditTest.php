@@ -163,4 +163,73 @@ class PageCacheAuditTest extends PageCacheTestCase
         $this->boot();
         $this->assertSame('Atlas|10|Books', $this->get('/products/1')->getBody());
     }
+
+    /** @param \Closure(Request): (Request|null) $do */
+    private function middleware(\Closure $do): MiddlewareInterface
+    {
+        return new class($do) implements MiddlewareInterface {
+            public function __construct(private \Closure $do) {}
+
+            public function handle(Request $request, callable $next): Response
+            {
+                return $next(($this->do)($request) ?? $request);
+            }
+        };
+    }
+
+    public function test_what_middleware_read_about_the_visitor_never_reaches_another_one(): void
+    {
+        $currency = $this->middleware(function (Request $r) { $r->setAttribute('currency', $r->cookie('currency', 'EUR')); });
+        $beta     = $this->middleware(function (Request $r) { if ($r->cookie('currency') === 'USD') { $r->setAttribute('currency', 'USD'); } });
+        $derived  = $this->middleware(function (Request $r) { $r->setAttribute('currency', strtoupper((string) $r->attribute('currency'))); });
+        $replaced = $this->middleware(function (Request $r) {
+            $new = new Request('GET', $r->uri(), headers: ['Host' => 'shop.test'], cookies: $r->cookies());
+            $new->setAttribute('currency', $r->cookie('currency', 'EUR'));
+            return $new;
+        });
+        $page = function (Request $r) { self::$renders++; return Response::make('in ' . $r->attribute('currency', 'EUR')); };
+        $all  = function (Request $r) { self::$renders++; return Response::make('in ' . ($r->attributes()['currency'] ?? 'EUR')); };
+
+        Route::get('/set', $page)->cache(ttl: 600)->middleware($currency);
+        Route::get('/only-if', $page)->cache(ttl: 600)->middleware($beta);
+        Route::get('/derived', $page)->cache(ttl: 600)->middleware([$currency, $derived]);
+        Route::get('/replaced', $page)->cache(ttl: 600)->middleware($replaced);
+        Route::get('/all', $all)->cache(ttl: 600)->middleware($currency);
+        Route::get('/vary-attribute', $page)->cache(ttl: 600, vary: ['attribute:currency'])->middleware($currency);
+        Route::get('/vary-cookie', $page)->cache(ttl: 600, vary: ['cookie:currency'])->middleware($currency);
+
+        foreach (['/set', '/only-if', '/derived', '/replaced', '/all', '/vary-attribute', '/vary-cookie'] as $uri) {
+            foreach ([[], ['currency' => 'USD'], [], ['currency' => 'USD']] as $cookies) {
+                $this->assertSame('in ' . ($cookies['currency'] ?? 'EUR'), $this->get($uri, cookies: $cookies)->getBody(), $uri);
+            }
+        }
+        $this->assertTrue($this->served('/vary-attribute'));
+        $this->assertTrue($this->served('/vary-cookie'));
+    }
+
+    public function test_middleware_that_reads_the_visitor_does_not_turn_the_cache_off(): void
+    {
+        $log = $this->middleware(function (Request $r) { $r->ip(); $r->userAgent(); });
+        $throttle = new \Luany\Core\Middleware\RateLimitMiddleware(new \Luany\Core\RateLimit\InMemoryRateLimiter());
+        $plan = $this->middleware(function (Request $r) { $r->setAttribute('plan', 'free'); });
+
+        Route::get('/logged', function () { self::$renders++; return Response::make('a'); })->cache(ttl: 600)->middleware($log);
+        Route::get('/throttled', function (Request $r) { self::$renders++; return Response::make($r->attribute('plan')); })
+            ->cache(ttl: 600)->middleware([$throttle, $plan]);
+        Route::get('/route', function (Request $r) { self::$renders++; return Response::make($r->attribute('route')['uri']); })->cache(ttl: 600)->middleware($log);
+
+        foreach (['/logged', '/throttled', '/route'] as $uri) {
+            $this->get($uri);
+            $this->assertTrue($this->served($uri), $uri);
+        }
+    }
+
+    public function test_an_attribute_that_cannot_be_part_of_a_key_is_not_cached(): void
+    {
+        $object = $this->middleware(function (Request $r) { $r->setAttribute('x', fn () => 1); });
+        Route::get('/object', function () { self::$renders++; return Response::make('ok'); })->cache(ttl: 600, vary: ['attribute:x'])->middleware($object);
+
+        $this->assertSame('ok', $this->get('/object')->getBody());
+        $this->assertFalse($this->served('/object'));
+    }
 }

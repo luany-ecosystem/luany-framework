@@ -187,7 +187,7 @@ class Kernel implements KernelInterface
         // The page itself comes from the cache around the route's action: see registerPageCache().
         if (($this->hasCachedRoutes ??= Route::router()->hasCachedRoutes())
             && (Route::router()->match($request)['cache'] ?? null) !== null) {
-            $this->pageCache()?->prepare();
+            $this->pageCache()?->prepare($request);
         }
 
         return $this->dispatch($request);

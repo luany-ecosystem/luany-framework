@@ -17,7 +17,8 @@ use Luany\Framework\Security\CsrfToken;
  * A page is stored when the action rendered it for an anonymous visitor: GET,
  * status 200, no cookie set, a session holding nothing but the CSRF token,
  * nothing written to the database, and no cookie, header or address of the
- * visitor read from the Request (unless ->cache(vary: …) names it). It is
+ * visitor read from the Request (unless ->cache(vary: …) names it), nor an
+ * attribute set by middleware that read one. It is
  * stored with the tags of everything it read (QueryRecorder) and the versions
  * those tags had before the reads. It is served while the epoch, every one of
  * those versions and its TTL still hold — that is, until the data it shows
@@ -44,7 +45,7 @@ final class PageCache implements ResetsAfterRequest
     public const HEADER = 'X-Luany-Cache';
 
     /** Known to every visitor through the address bar, or already in the key. */
-    private const SHARED_READS = ['header:host'];
+    private const SHARED_READS = ['header:host', 'attribute:route'];
 
     /** The epoch when the request started, before anything was read. */
     private ?string $epoch = null;
@@ -82,10 +83,12 @@ final class PageCache implements ResetsAfterRequest
 
     /**
      * Before the middleware of a request to a cached route: what they read
-     * from the database may end up in the page (a menu shared with the views).
+     * from the database may end up in the page (a menu shared with the views),
+     * and so may what they read about the visitor (a request attribute).
      */
-    public function prepare(): void
+    public function prepare(Request $request): void
     {
+        $request->trackReads();
         $this->epoch = $this->attempt(fn (): string => $this->store->epoch());
         $this->recorder?->start();
     }
@@ -101,13 +104,15 @@ final class PageCache implements ResetsAfterRequest
     public function around(Request $request, array $settings, \Closure $action, \Closure $untracked): Response
     {
         try {
+            // Null: a middleware passed on a request of its own, so nobody knows what it read.
+            $before = $request->isTrackingReads() ? $request->reads() : null;
             $bypass = $this->reasonNotToCache($request);
             if ($bypass !== null) {
                 return $this->bypassed($action(), $bypass);
             }
 
             if ($this->epoch === null) {
-                $this->prepare();
+                $this->prepare($request);
             }
             $epoch = $this->epoch;
             if ($epoch === null) {
@@ -115,7 +120,10 @@ final class PageCache implements ResetsAfterRequest
             }
 
             $vary = array_map(self::readName(...), $settings['vary'] ?? []);
-            $key  = $this->key($request, $vary);
+            $key  = $this->attempt(fn (): string => $this->key($request, $vary));
+            if ($key === null) {
+                return $this->bypassed($action(), 'an attribute in vary cannot be part of a key (see the log)');
+            }
             $page = $this->attempt(fn (): ?array => $this->valid($key));
             if ($page !== null && !$this->debug) {
                 return new Response($request->method() === 'HEAD' ? '' : $this->personalise($page['body'], $page['csrf']), $page['status'], $page['headers']);
@@ -124,7 +132,7 @@ final class PageCache implements ResetsAfterRequest
                 return $this->bypassed($action(), 'HEAD: only GET pages are stored'); // its body is not the page's
             }
 
-            return $this->record($request, $settings, $vary, $key, $epoch, $action, $untracked, $page !== null);
+            return $this->record($request, $settings, $vary, $before, $key, $epoch, $action, $untracked, $page !== null);
         } finally {
             $this->stopPlaceholding();
             $this->recorder?->stop();
@@ -135,10 +143,11 @@ final class PageCache implements ResetsAfterRequest
     /**
      * @param array{ttl?: int, tags?: array<int, string>, vary?: array<int, string>} $settings
      * @param array<int, string> $vary
+     * @param list<string>|null  $before what the middleware read about the visitor; null: unknown
      * @param \Closure(): Response $action
      * @param \Closure(): ?string  $untracked
      */
-    private function record(Request $request, array $settings, array $vary, string $key, string $epoch, \Closure $action, \Closure $untracked, bool $stored): Response
+    private function record(Request $request, array $settings, array $vary, ?array $before, string $key, string $epoch, \Closure $action, \Closure $untracked, bool $stored): Response
     {
         $this->recorder?->forgetWrites(); // those of the middleware do not make the page the result of an action
 
@@ -155,7 +164,7 @@ final class PageCache implements ResetsAfterRequest
         $response = $action();
         $this->stopPlaceholding();
 
-        $reads  = array_values(array_diff($request->reads(), $vary, self::SHARED_READS));
+        $reads  = $this->visitorReads($request->reads(), $before, $vary);
         $reason = match (true) {
             $response->getStatusCode() !== 200 => 'status ' . $response->getStatusCode(),
             $response->getCookies() !== [] || $this->cookiesSent() !== $cookies => 'sets a cookie',
@@ -202,6 +211,31 @@ final class PageCache implements ResetsAfterRequest
         }
 
         return $reason !== null ? $this->bypassed($response, $reason) : $response;
+    }
+
+    /**
+     * What the page read that another visitor may have otherwise. An attribute
+     * counts when middleware read something about the visitor: it may come from
+     * that, and even its absence may ("no beta cookie").
+     *
+     * @param list<string>       $reads
+     * @param list<string>|null  $before
+     * @param array<int, string> $vary
+     * @return list<string>
+     */
+    private function visitorReads(array $reads, ?array $before, array $vary): array
+    {
+        $reads      = array_diff($reads, $vary, self::SHARED_READS);
+        $attributes = array_filter($reads, static fn (string $read): bool => str_starts_with($read, 'attribute:'));
+        $before     = array_filter(
+            array_diff($before ?? ['a request of its own'], $vary, self::SHARED_READS),
+            static fn (string $read): bool => !str_starts_with($read, 'attribute:')
+        );
+
+        return array_values(array_map(
+            static fn (string $read): string => str_starts_with($read, 'attribute:') ? $read . ' (middleware used ' . implode(', ', $before) . ')' : $read,
+            $before === [] ? array_diff($reads, $attributes) : $reads
+        ));
     }
 
     /**
@@ -305,7 +339,11 @@ final class PageCache implements ResetsAfterRequest
         $values = [];
         foreach ($vary as $read) {
             [$kind, $name] = explode(':', $read, 2);
-            $values[$read] = $kind === 'cookie' ? $request->cookie($name) : $request->header($name);
+            $values[$read] = match ($kind) {
+                'cookie'    => $request->cookie($name),
+                'attribute' => $request->attribute($name),
+                default     => $request->header($name),
+            };
         }
 
         return implode('|', [

@@ -333,6 +333,27 @@ class AuditTest extends TestCase
         $this->assertSame(['7', null], $app->call(fn (string $post, ?array $x) => [$post, $x], [$request, 'id' => '7']));
         $this->assertSame([$request, '7'], $app->call(fn ($r, $id) => [$r, $id], [$request, 'slug' => '7']), 'untyped: in order, as before');
     }
+
+    public function test_after_and_before_compare_times(): void
+    {
+        $fails = static fn (array $data, array $rules): bool => (new Validator($data, $rules))->fails();
+        $this->assertFalse($fails(['a' => '08:00', 'b' => '09:00'], ['a' => 'required', 'b' => 'after:a']));
+        $this->assertTrue($fails(['a' => '09:00', 'b' => '08:00'], ['a' => 'required', 'b' => 'after:a']));
+        $this->assertFalse($fails(['b' => '09:00:01'], ['b' => 'after:09:00']));
+        $this->assertFalse($fails(['b' => '08:00'], ['b' => 'before_or_equal:08:00']));
+        $this->assertTrue($fails(['b' => '25:00'], ['b' => 'after:08:00']));
+        $this->assertTrue($fails(['b' => '09:00'], ['b' => 'after:2020-01-01']), 'a time is not a day');
+        $this->assertTrue($fails(['b' => '+1 week'], ['b' => 'after:today']));
+    }
+
+    public function test_date_accepts_the_right_weekday(): void
+    {
+        $fails = static fn (string $date): bool => (new Validator(['d' => $date], ['d' => 'date']))->fails();
+        $this->assertFalse($fails('Mon, 28 Dec 2026 10:00:00 +0000'));
+        $this->assertTrue($fails('Tue, 28 Dec 2026 10:00:00 +0000'));
+        $this->assertTrue($fails('monday'));
+        $this->assertTrue($fails('2026-12-28 +1 week'));
+    }
 }
 
 final class AuditOptional

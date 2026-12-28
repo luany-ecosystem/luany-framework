@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main, next/v1]
 
+env:
+  # luany/core conflicts with old versions of this package, and Composer cannot tell the version of a detached checkout.
+  COMPOSER_ROOT_VERSION: dev-main
+
 jobs:
   test:
     name: PHP ${{ matrix.php }}

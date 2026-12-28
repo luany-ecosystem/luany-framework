@@ -15,7 +15,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - **Middleware was skipped for a cached page**: API keys, rate limits, CORS and any check of your own did not run. The cache now wraps only the route's action, so every middleware runs on every request, cached or not.
   - **A visitor's CSRF token could be stolen** through text written by users: the placeholder in cached pages was a public constant. Each stored page now has its own random one, and only pages that printed a token get one.
   - **One `HEAD` request emptied the page for everyone** until it expired. `HEAD` is never stored.
-  - **A page that read a cookie, a header or the visitor's address was served to everybody.** It is not stored now, unless the route names what it depends on: `->cache(ttl: 600, vary: ['cookie:currency', 'header:X-Country'])`.
+  - **A page that read a cookie, a header or the visitor's address was served to everybody.** It is not stored now, unless the route names what it depends on: `->cache(ttl: 600, vary: ['cookie:currency', 'header:X-Country'])`. The same goes for a request attribute set by middleware that read one; there, `vary` also takes `attribute:currency`. What middleware passes on in another way (`config()`, a singleton, a value shared with the views) cannot be noticed: name its cookie or header in `vary`.
 - Login took a different time for emails that do not exist: the dummy hash now uses the configured algorithm and cost.
 - Changing or resetting a password ends the sessions opened with the old one. After users change their own password, call `auth()->login($user)` to keep them signed in. Sessions opened before this version stay valid.
 - `auth()->logout()` clears the whole session: a cart or a draft no longer waits for the next person.
@@ -32,7 +32,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Worker mode:** after the database closed an idle connection, `unique`, `exists` and password resets failed until the worker restarted. Changes made with `config([...])` or to the time zone lasted beyond the request. The first email after a quiet period was lost.
 - A page that calls `flash()` while rendering is not cached.
 - **Validation**
-  - `date` accepted days that do not exist (`2024-02-30`), `+1 week` and `a`.
+  - `date` accepted days that do not exist (`2024-02-30`), `+1 week` and `a`. A weekday must be the right one (`Mon, 28 Dec 2026`).
   - `items.*.qty` and `address.city` work (`*` was ignored and nested fields were always missing).
   - Arrays or invalid UTF-8 where text was expected gave a 500 with your own rules, `regex`, `unique` and `exists`; they fail validation now. Your rules and the database only see values that passed the rules before them.
 - A malformed JSON body gets a 400.

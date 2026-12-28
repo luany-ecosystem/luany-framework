@@ -962,9 +962,34 @@ class Validator
         }
         $parts = date_parse($value);
 
-        return $parts['error_count'] === 0 && $parts['warning_count'] === 0 && !isset($parts['relative'])
+        return $parts['error_count'] === 0 && $parts['warning_count'] === 0 && self::isWeekdayOf($parts)
             && is_int($parts['year']) && is_int($parts['month']) && is_int($parts['day'])
             && checkdate($parts['month'], $parts['day'], max(1, $parts['year']));
+    }
+
+    /**
+     * Nothing relative ("+1 week"), except the weekday of that very date ("Mon, 28 Dec 2026").
+     *
+     * @param array<string, mixed> $parts of date_parse()
+     */
+    private static function isWeekdayOf(array $parts): bool
+    {
+        $relative = $parts['relative'] ?? [];
+        if ($relative === []) {
+            return true;
+        }
+        $weekday = $relative['weekday'] ?? null;
+        unset($relative['weekday']);
+
+        return $weekday !== null && array_filter($relative) === []
+            && is_int($parts['year']) && is_int($parts['month']) && is_int($parts['day'])
+            && (int) gmdate('w', (int) gmmktime(12, 0, 0, $parts['month'], $parts['day'], $parts['year'])) === $weekday;
+    }
+
+    /** A time of day: 08:00 or 08:00:30. */
+    private static function isTime(mixed $value): bool
+    {
+        return is_string($value) && preg_match('/^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/D', $value) === 1;
     }
 
     /** @param array<int, string> $params */
@@ -1007,7 +1032,8 @@ class Validator
             || (strtotime($reference) === false && array_key_exists($reference, $this->data));
         $other   = $isField ? $this->find($reference)[1] : $reference;
 
-        $time      = self::isDate($value) ? $this->timestamp($value) : null;
+        // A time is compared with another time (or now), not with a day.
+        $time      = self::isDate($value) || (self::isTime($value) && !self::isDate($other)) ? $this->timestamp($value) : null;
         $threshold = $this->timestamp($other);
 
         $label = str_replace('_', ' ', $operator);
