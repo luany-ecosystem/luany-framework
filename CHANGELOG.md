@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **File storage:** `storage()` saves, reads, lists, copies and deletes files on a disk: a directory of the server, or a bucket of Amazon S3 or a compatible service (no SDK needed).
+  - Files are private by default. `storage('public')` keeps those anyone can open, at `/storage/…`. The application serves them, so an uploaded PHP file can never run; there is no link to create in `public/`.
+  - `putUpload('avatars', $file)` stores an upload with a random name and the extension of what it really contains.
+  - `temporaryUrl($path, 300)` gives a signed address to a private file that expires.
+  - `response()` and `download()` send a file from a controller, in pieces.
+- **Tests:** `$this->fakeStorage('public')` and `$this->upload('me.png', $contents)`.
+
+### Changed
+- Needs luany/core 1.7.
+- `/storage/…` addresses without a route of the application now look for a file of the `public` disk.
+
 ## [1.19.0] — 2026-12-29
 
 ### Added
@@ -14,19 +28,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **`cache()->lock('import', seconds: 300)`** lets one process at a time do something.
 - A stored page that used a cached value is forgotten when that value changes or expires.
 - `Testing\TestCase` gives each test an empty cache.
-- **File storage:** `storage()` saves, reads, lists, copies and deletes files on a disk: a directory of the server, or a bucket of Amazon S3 or a compatible service (no SDK needed).
-  - Files are private by default. `storage('public')` keeps those anyone can open, at `/storage/…`. The application serves them, so an uploaded PHP file can never run; there is no link to create in `public/`.
-  - `putUpload('avatars', $file)` stores an upload with a random name and the extension of what it really contains.
-  - `temporaryUrl($path, 300)` gives a signed address to a private file that expires.
-  - `response()` and `download()` send a file from a controller, in pieces.
-- **Tests:** `$this->fakeStorage('public')` and `$this->upload('me.png', $contents)`.
 
 ### Fixed
 - The page cache deleted files it had not written when `PAGE_CACHE_PATH` was a directory with other things in `pages/`. It now touches only its own.
 - The page cache's directory now has its own `.gitignore`. Projects created from the skeleton or the starter did not ignore `storage/cache/pages`, so stored pages could be committed. A directory that already exists needs the line `/storage/cache/pages/` in the project's `.gitignore`.
 
 ### Changed
-- New dependency: `psr/simple-cache`. Needs luany/core 1.7.
+- New dependency: `psr/simple-cache`.
 
 ## [1.18.2] — 2026-12-29
 
