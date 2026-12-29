@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.18.2] — 2026-12-29
 
 ### Fixed
 - **PostgreSQL: password reset did not work in 1.18.** With the page cache on (the default), an `INSERT` inside a transaction into a table without a generated key failed with `current transaction is aborted` (since 1.17). An `INSERT` could also leave a cached page out of date. On PostgreSQL an `INSERT` now forgets the cached pages that looked up any row of that table by its key.
