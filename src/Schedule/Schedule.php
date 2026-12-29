@@ -23,8 +23,9 @@ final class Schedule
     /**
      * @param \Closure(): Cache $cache
      * @param \Closure(): void  $reset
+     * @param (\Closure(\Throwable): void)|null $log what a task throws: nobody reads the output of cron
      */
-    public function __construct(private readonly \Closure $cache, private readonly \Closure $reset) {}
+    public function __construct(private readonly \Closure $cache, private readonly \Closure $reset, private readonly ?\Closure $log = null) {}
 
     /** @param callable(): mixed $work */
     public function call(string $name, callable $work): Task
@@ -79,6 +80,9 @@ final class Schedule
                 $report('done', $task, null, microtime(true) - $start);
             } catch (\Throwable $e) {
                 $failed++;
+                if ($this->log !== null) {
+                    ($this->log)($e);
+                }
                 $report('failed', $task, $e, microtime(true) - $start);
             } finally {
                 $lock?->release();

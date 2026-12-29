@@ -1170,6 +1170,7 @@ class Kernel implements KernelInterface
                 AfterResponse::flush();
                 $this->reset();
             },
+            $this->logException(...),
         ));
     }
 

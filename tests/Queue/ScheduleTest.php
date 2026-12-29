@@ -79,6 +79,8 @@ final class ScheduleTest extends TestCase
         $ran    = [];
         $schedule = new Schedule(fn () => $cache, function () use (&$resets): void {
             $resets++;
+        }, function (\Throwable $e) use (&$ran): void {
+            $ran[] = 'log ' . $e->getMessage();
         });
         $schedule->call('eight', function () use (&$ran) { $ran[] = 'eight'; })->daily('08:00');
         $schedule->call('broken', fn () => throw new \DomainException('x'))->everyMinute();
@@ -100,7 +102,7 @@ final class ScheduleTest extends TestCase
         });
         $this->assertSame(1, $failed);
         $this->assertSame(['eight done', 'broken failed', 'luanda done', 'never skipped', 'alone done'], $events);
-        $this->assertSame(['eight', 'luanda', 'alone', 'broken failed', 'never skipped', 'alone running'], $ran);
+        $this->assertSame(['eight', 'log x', 'luanda', 'alone', 'log x', 'broken failed', 'never skipped', 'alone running'], $ran);
         $this->assertGreaterThanOrEqual(5, $resets);
         $this->assertTrue($cache->lock('luany.schedule.alone', 5)->acquire(), 'released');
         $this->expectException(\InvalidArgumentException::class);
