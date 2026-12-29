@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [1.21.0] — 2026-12-29
+## [Unreleased]
 
 ### Added
 - **Queue:** `dispatch(new SendInvoice($invoice))` leaves work to a worker (`luany queue:work`).
@@ -16,6 +16,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - `app('mailer')->to(…)->queue('emails.welcome', […])` sends an email from a worker.
 - **Scheduler:** tasks at set times in `bootstrap/schedule.php`: `schedule()->call('prune', fn () => …)->daily('03:00')`. One line of cron runs them all.
 - **Tests:** `$this->fakeQueue()` keeps the jobs without running them.
+
+### Changed
+- New helper functions: `dispatch()` and `schedule()`. If the application declares a function with one of these names without `function_exists()`, rename it.
+
+## [1.21.0] — 2026-12-29
+
+### Added
 - **Authorization:** rules that say who may do what.
   - `gate()->define('see-reports', fn (User $user) => …)` for a rule; `App\Policies\PostPolicy` for the rules of a model, found by its name.
   - `can('update', $post)` in code and templates, `authorize('update', $post)` to answer 403, and the `Can` middleware for routes.
@@ -24,7 +31,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - `CsrfMiddleware`: a request with an `Authorization: Bearer` header needs no CSRF token, and then its session does not sign anyone in.
 
 ### Changed
-- New helper functions: `dispatch()`, `schedule()`, `can()`, `gate()`, `authorize()` and `apiTokens()`. If the application declares a function with one of these names without `function_exists()`, PHP stops with "Cannot redeclare": rename it.
+- New helper functions: `can()`, `gate()`, `authorize()` and `apiTokens()`. If the application declares a function with one of these names without `function_exists()`, PHP stops with "Cannot redeclare": rename it.
 
 ## [1.20.0] — 2026-12-29
 
