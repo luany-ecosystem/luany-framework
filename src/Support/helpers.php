@@ -516,6 +516,25 @@ if (!function_exists('auth')) {
     }
 }
 
+if (!function_exists('storage')) {
+    /**
+     * A disk of config/storage.php: storage() is the default one (private).
+     *
+     *   storage()->put('reports/2026.csv', $csv);
+     *   $path = storage('public')->putUpload('avatars', $data['avatar']);
+     *   storage('public')->url($path);   storage()->temporaryUrl($path, 300);
+     */
+    function storage(?string $disk = null): \Luany\Framework\Storage\Disk
+    {
+        $storage = app('storage');
+        if (!$storage instanceof \Luany\Framework\Storage\Storage) {
+            throw new \RuntimeException('Container entry [storage] must be a ' . \Luany\Framework\Storage\Storage::class . ' instance.');
+        }
+
+        return $storage->disk($disk);
+    }
+}
+
 if (!function_exists('mailer')) {
     /**
      * mailer()->to($email)->subject('…')->send('emails.boas-vindas', [...]).

@@ -28,7 +28,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: pdo, pdo_mysql, mbstring, openssl, json
+          extensions: pdo, pdo_mysql, mbstring, openssl, json, curl, fileinfo, simplexml
           coverage: none
 
       - name: Cache Composer dependencies
@@ -44,7 +44,15 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
 
+      # An S3 server that checks the signatures, for tests/Storage/DiskTest.php.
+      - name: Start an S3 server
+        run: docker run -d -p 7070:7070 -e ROOT_ACCESS_KEY=luany -e ROOT_SECRET_KEY=luany-secret versity/versitygw:latest posix /tmp
+
       - name: Run tests
+        env:
+          LUANY_S3_ENDPOINT: http://127.0.0.1:7070
+          LUANY_S3_KEY: luany
+          LUANY_S3_SECRET: luany-secret
         run: ./vendor/bin/phpunit --no-coverage
 
   analyse:

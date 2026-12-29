@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **File storage:** `storage()` saves, reads, lists, copies and deletes files on a disk: a directory of the server, or a bucket of Amazon S3 or a compatible service (no SDK needed).
+  - Files are private by default. `storage('public')` keeps those anyone can open, at `/storage/…`. The application serves them, so an uploaded PHP file can never run; there is no link to create in `public/`.
+  - `putUpload('avatars', $file)` stores an upload with a random name and the extension of what it really contains.
+  - `temporaryUrl($path, 300)` gives a signed address to a private file that expires.
+  - `response()` and `download()` send a file from a controller, in pieces.
+- **Tests:** `$this->fakeStorage('public')` and `$this->upload('me.png', $contents)`.
+
+### Changed
+- Needs luany/core 1.7.
+- `/storage/…` addresses without a route of the application now look for a file of the `public` disk.
+
 ## [1.19.0] — 2026-12-29
 
 ### Added

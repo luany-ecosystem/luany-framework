@@ -101,6 +101,10 @@ class LiveReloadMiddleware implements MiddlewareInterface
             return $response;
         }
 
+        if ($response instanceof \Luany\Core\Http\FileResponse) {
+            return $response;
+        }
+
         $body = $response->getBody();
         $pos  = strripos($body, '</body>');
         if ($pos === false) {

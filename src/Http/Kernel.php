@@ -4,6 +4,7 @@ namespace Luany\Framework\Http;
 
 use Luany\Core\Exceptions\MethodNotAllowedException;
 use Luany\Core\Exceptions\RouteNotFoundException;
+use Luany\Core\Http\FileResponse;
 use Luany\Core\Http\Request;
 use Luany\Core\Http\Response;
 use Luany\Core\Middleware\MiddlewareInterface;
@@ -41,6 +42,10 @@ use Luany\Framework\Auth\ModelUserProvider;
 use Luany\Framework\Auth\PasswordBroker;
 use Luany\Framework\Http\Middleware\Authenticate;
 use Luany\Framework\Security\SignedUrl;
+use Luany\Framework\Storage\Disk;
+use Luany\Framework\Storage\LocalDisk;
+use Luany\Framework\Storage\S3Disk;
+use Luany\Framework\Storage\Storage;
 use Luany\Core\RateLimit\FileRateLimiter;
 use Luany\Framework\Mail\Address;
 use Luany\Framework\Mail\MailException;
@@ -107,6 +112,9 @@ class Kernel implements KernelInterface
      */
     protected string $configCacheFile = 'storage/cache/config.php';
 
+    /** Where signed addresses of private files point: /storage/_signed/{disk}. */
+    private const PRIVATE_FILES = '/storage/_signed/';
+
     private bool $booted = false;
 
     private ?string $timezone = null;
@@ -146,6 +154,7 @@ class Kernel implements KernelInterface
         $this->registerResolver();
         $this->registerPageCache();
         $this->registerCache();
+        $this->registerStorage();
         $this->loadRoutes();
         $this->app->bootProviders();
         $this->configurePresenceVerifier(); // after providers: they may bind 'db' or set their own
@@ -195,7 +204,17 @@ class Kernel implements KernelInterface
             $this->pageCache()?->prepare($request);
         }
 
-        return $this->dispatch($request);
+        $response = $this->dispatch($request);
+        if ($response instanceof FileResponse) {
+            $response->prepare($request);
+            // A long download must not keep the visitor's other requests waiting for the session.
+            $session = $this->resolvedInstance('session');
+            if ($session instanceof SessionInterface) {
+                $session->save();
+            }
+        }
+
+        return $response;
     }
 
     /**
@@ -241,7 +260,7 @@ class Kernel implements KernelInterface
             throw new HttpException(400, 'The request body is not valid JSON.');
         }
 
-        return Route::handle($request);
+        return $this->storedFile($request) ?? Route::handle($request);
     }
 
     /**
@@ -1094,6 +1113,107 @@ class Kernel implements KernelInterface
             );
         });
         $this->registerDefault(\Psr\SimpleCache\CacheInterface::class, null, fn (Application $app): mixed => $app->make('cache'));
+    }
+
+    /**
+     * app('storage') / storage(). Settings: config/storage.php, then .env —
+     *   default  STORAGE_DISK   local (default) | public | s3 | one of yours
+     *   disks    name => ['driver' => 'local', 'root' => …, 'public' => bool, 'url' => …]
+     *            or      ['driver' => 's3', bucket, region, key, secret, endpoint, path_style, prefix, url]
+     *
+     * Without the file: local (storage/app/private), public (storage/app/public,
+     * served at /storage) and s3 (S3_BUCKET, S3_REGION, S3_KEY, S3_SECRET…).
+     */
+    private function registerStorage(): void
+    {
+        $this->registerDefault('storage', Storage::class, function (Application $app): Storage {
+            $config = $app->make('config');
+            $get    = static fn (string $key): mixed => $config instanceof Config ? $config->get($key) : null;
+            $disks  = $get('storage.disks');
+            $disks  = (is_array($disks) ? $disks : []) + [
+                'local'  => ['driver' => 'local', 'root' => 'storage/app/private'],
+                'public' => ['driver' => 'local', 'root' => 'storage/app/public', 'public' => true],
+                's3'     => ['driver' => 's3'],
+            ];
+
+            $factories = $served = [];
+            foreach ($disks as $name => $settings) {
+                if (($settings['driver'] ?? 'local') === 'local' && filter_var($settings['public'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                    $served[] = (string) $name;
+                }
+                $factories[(string) $name] = fn (): Disk => $this->makeDisk($app, (string) $name, (array) $settings);
+            }
+
+            return new Storage($factories, (string) ($get('storage.default') ?? env('STORAGE_DISK', 'local')), $served);
+        });
+    }
+
+    /** @param array<string, mixed> $settings */
+    private function makeDisk(Application $app, string $name, array $settings): Disk
+    {
+        $driver = (string) ($settings['driver'] ?? 'local');
+        if ($driver === 's3') {
+            $get = static fn (string $key, string $default = ''): string => (string) ($settings[$key] ?? env('S3_' . strtoupper($key), $default));
+
+            return new S3Disk(
+                $get('bucket'), $get('region', 'us-east-1'), $get('key'), $get('secret'), $get('endpoint'),
+                filter_var($get('path_style', 'false'), FILTER_VALIDATE_BOOLEAN), $get('prefix'), $get('url'),
+            );
+        }
+        if ($driver !== 'local') {
+            throw new \InvalidArgumentException("Unknown driver [{$driver}] of the disk [{$name}]: use local or s3, or add the disk in a provider with app('storage')->set().");
+        }
+
+        $public = filter_var($settings['public'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+        return new LocalDisk(
+            self::storagePath($app, (string) ($settings['root'] ?? ''), "app/{$name}"),
+            $public ? (string) ($settings['url'] ?? url($name === 'public' ? '/storage' : "/storage/{$name}")) : null,
+            static function (string $path, int $seconds, ?string $download) use ($app, $name): string {
+                $signer = $app->make('url.signer');
+                \assert($signer instanceof SignedUrl);
+
+                return url($signer->sign(self::PRIVATE_FILES . $name, ['path' => $path] + ($download === null ? [] : ['download' => $download]), $seconds));
+            },
+        );
+    }
+
+    /**
+     * A file of a public local disk (/storage/…), or of any local disk with a
+     * signed address. The web server does not see these directories, so nothing
+     * a visitor uploads can ever run as PHP. A route of the application wins.
+     */
+    private function storedFile(Request $request): ?Response
+    {
+        $uri = $request->uri();
+        if (!str_starts_with($uri, '/storage/') || !in_array($request->method(), ['GET', 'HEAD'], true) || Route::router()->match($request) !== null) {
+            return null;
+        }
+        $storage = $this->app->make('storage');
+        if (!$storage instanceof Storage) {
+            return null;
+        }
+
+        if (str_starts_with($uri, self::PRIVATE_FILES)) {
+            $signer = $this->app->make('url.signer');
+            $query  = $request->queryParams();
+            if (!$signer instanceof SignedUrl || !$signer->hasValidSignature($request) || !is_string($query['path'] ?? null)) {
+                throw new HttpException(403, 'This link is not valid or has expired.');
+            }
+            $disk = $storage->disk(substr($uri, strlen(self::PRIVATE_FILES)));
+
+            return isset($query['download']) ? $disk->download($query['path'], (string) $query['download']) : $disk->response($query['path']);
+        }
+
+        // /storage/{disk}/… for the public disks with a name of their own, else the disk [public].
+        $path  = rawurldecode(substr($uri, strlen('/storage/')));
+        $parts = explode('/', $path, 2);
+        [$name, $path] = isset($parts[1]) && $parts[0] !== 'public' && in_array($parts[0], $storage->served(), true) ? $parts : ['public', $path];
+        if (!in_array($name, $storage->served(), true) || preg_match('~(^|/)\.~', $path) === 1) {
+            return null;
+        }
+
+        return $storage->disk($name)->response($path, ['Cache-Control' => 'public, max-age=3600']);
     }
 
     /** $path relative to the project or absolute; empty: $default in storage/. */
