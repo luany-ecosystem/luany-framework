@@ -34,7 +34,7 @@ final class Lock
         do {
             $current = $this->store->get($this->key);
             if ($current === null || (int) $current <= time()) {
-                $expires = time() + $this->seconds;
+                $expires = time() + $this->seconds + 1; // time() has lost the fraction of the current second
                 $entry   = $expires . ':' . bin2hex(random_bytes(12));
                 if ($this->store->replace($this->key, $current, $entry, $expires)) {
                     $this->entry = $entry;

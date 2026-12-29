@@ -56,7 +56,7 @@ final class FileStore implements Store
 
     public function flush(): void
     {
-        foreach ($this->files() as $file) {
+        foreach (AtomicFile::in($this->directory) as $file) {
             @unlink($file);
         }
     }
@@ -66,7 +66,7 @@ final class FileStore implements Store
     {
         $now ??= time();
         $deleted = 0;
-        foreach ($this->files() as $file) {
+        foreach (AtomicFile::in($this->directory) as $file) {
             if (self::expired($file, $now)) {
                 // Looked at again with the lock: another process may have just replaced it.
                 $deleted += $this->locked(dirname($file), static fn (): bool => self::expired($file, $now) && @unlink($file)) ? 1 : 0;
@@ -94,15 +94,6 @@ final class FileStore implements Store
         fclose($handle);
 
         return $expires !== '' && (int) $expires <= $now;
-    }
-
-    /** @return list<string> */
-    private function files(): array
-    {
-        return array_values(array_filter(
-            glob($this->directory . '/??/*') ?: [],
-            static fn (string $file): bool => basename($file) !== 'lock'
-        ));
     }
 
     private function file(string $key): string

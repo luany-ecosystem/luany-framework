@@ -288,6 +288,35 @@ final class DataCacheTest extends PageCacheTestCase
         $this->assertNotSame($first, $this->get('/cached-value')->getBody());
     }
 
+    public function test_files_of_someone_else_are_never_deleted(): void
+    {
+        $dir   = $this->base . '/shared';
+        $files = ['db/app.sqlite', 'js/app.js', 'ab/notes', 'ab/ab.tmp', 'pages/ab/index.html'];
+        foreach ($files as $file) {
+            @mkdir(dirname("{$dir}/{$file}"), 0777, true);
+            file_put_contents("{$dir}/{$file}", "0\nnot ours");
+        }
+        $store = new FileStore($dir, pruneEvery: 1);
+        $store->put('k', 'x', time() - 1);
+        $store->flush();
+        $pages = new \Luany\Framework\Cache\FilePageStore($dir);
+        $pages->epoch();
+        $pages->prune();
+        foreach ($files as $file) {
+            $this->assertFileExists("{$dir}/{$file}");
+        }
+    }
+
+    public function test_a_lock_lasts_the_whole_time(): void
+    {
+        for ($i = 0; $i < 3; $i++) {
+            $lock = cache()->lock("whole{$i}", 1);
+            $lock->acquire();
+            usleep(900_000);
+            $this->assertFalse(cache()->lock("whole{$i}", 1)->acquire());
+        }
+    }
+
     public function test_many_keys_do_not_leave_a_file_each(): void
     {
         for ($i = 0; $i < 600; $i++) {

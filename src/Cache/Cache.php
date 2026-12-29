@@ -152,7 +152,8 @@ final class Cache implements CacheInterface
 
     /**
      * Add to a number, or start from zero. Two processes at the same time both count.
-     * It throws when the store cannot be used, because there is no number to return.
+     * A stored page that shows the result does not follow the number: read it with
+     * get() for that. It throws when the store cannot be used, because there is no number to return.
      *
      * @param \DateInterval|int|null $ttl of a number that starts now; one that exists keeps its expiry
      */

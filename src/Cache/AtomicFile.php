@@ -20,6 +20,22 @@ final class AtomicFile
         }
     }
 
+    /**
+     * The files a cache wrote in $directory/{two characters}/, temporary ones left
+     * behind included. The directory comes from the settings and may hold files of
+     * someone else, which a cache must never delete.
+     *
+     * @return list<string>
+     */
+    public static function in(string $directory): array
+    {
+        return array_values(array_filter(
+            glob($directory . '/??/*') ?: [],
+            static fn (string $file): bool => preg_match('/^[0-9a-f]{40}(\.[0-9a-f]{12}\.tmp)?$/', basename($file)) === 1
+                && str_starts_with(basename($file), basename(dirname($file))) && is_file($file)
+        ));
+    }
+
     /** The root of a cache: what it holds does not belong in the project's git repository. */
     public static function makeRoot(string $dir): void
     {

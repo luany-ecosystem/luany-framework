@@ -152,7 +152,7 @@ final class FilePageStore
         $kept = [];
         $bytes = 0;
 
-        foreach (glob($this->directory . '/pages/*/*') ?: [] as $file) {
+        foreach (AtomicFile::in($this->directory . '/pages') as $file) {
             $size = (int) @filesize($file);
             $page = @unserialize((string) @file_get_contents($file), ['allowed_classes' => false]);
             if (!self::isPage($page) || $page['expires'] <= $now) {
