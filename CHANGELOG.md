@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.22.0] — 2026-12-29
 
 ### Added
 - **Queue:** `dispatch(new SendInvoice($invoice))` leaves work to a worker (`luany queue:work`).
