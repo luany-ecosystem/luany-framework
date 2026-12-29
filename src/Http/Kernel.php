@@ -1217,13 +1217,13 @@ class Kernel implements KernelInterface
         cache()->put(self::RESTART_WORKERS, bin2hex(random_bytes(8)));
     }
 
-    /** The tasks of routes/schedule.php and of the providers. */
+    /** The tasks of bootstrap/schedule.php and of the providers. (Every file in routes/ is loaded on each request.) */
     public function schedule(): Schedule
     {
         $this->boot();
         $schedule = $this->app->make('schedule');
         \assert($schedule instanceof Schedule);
-        $file = $this->app->routesPath('schedule.php');
+        $file = $this->app->basePath('bootstrap/schedule.php');
         if (!$this->scheduleLoaded && is_file($file)) {
             (static fn (string $file) => require $file)($file);
         }

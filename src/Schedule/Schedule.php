@@ -6,7 +6,7 @@ use Luany\Framework\Cache\Cache;
 use Luany\Framework\Queue\Job;
 
 /**
- * Tasks that run at set times, in routes/schedule.php:
+ * Tasks that run at set times, in bootstrap/schedule.php:
  *
  *   schedule()->call('prune tokens', fn () => apiTokens()->prune())->daily('03:00');
  *   schedule()->job(new SendReport())->weekdays('08:00');

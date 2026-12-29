@@ -577,7 +577,7 @@ if (!function_exists('dispatch')) {
 }
 
 if (!function_exists('schedule')) {
-    /** Tasks that run at set times, in routes/schedule.php: schedule()->call('prune', fn () => …)->daily('03:00'). */
+    /** Tasks that run at set times, in bootstrap/schedule.php: schedule()->call('prune', fn () => …)->daily('03:00'). */
     function schedule(): \Luany\Framework\Schedule\Schedule
     {
         $schedule = app('schedule');
