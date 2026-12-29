@@ -558,6 +558,37 @@ if (!function_exists('apiTokens')) {
     }
 }
 
+if (!function_exists('dispatch')) {
+    /**
+     * Leave work to a worker (luany queue:work): dispatch(new SendInvoice($invoice)).
+     *
+     * @param int $delay seconds before it may run
+     * @return string the id of the job
+     */
+    function dispatch(\Luany\Framework\Queue\Job $job, int $delay = 0, string $queue = 'default'): string
+    {
+        $jobs = app('queue');
+        if (!$jobs instanceof \Luany\Framework\Queue\Queue) {
+            throw new \RuntimeException('Container entry [queue] must implement ' . \Luany\Framework\Queue\Queue::class . '.');
+        }
+
+        return $jobs->push($job, $delay, $queue);
+    }
+}
+
+if (!function_exists('schedule')) {
+    /** Tasks that run at set times, in bootstrap/schedule.php: schedule()->call('prune', fn () => …)->daily('03:00'). */
+    function schedule(): \Luany\Framework\Schedule\Schedule
+    {
+        $schedule = app('schedule');
+        if (!$schedule instanceof \Luany\Framework\Schedule\Schedule) {
+            throw new \RuntimeException('Container entry [schedule] must be a ' . \Luany\Framework\Schedule\Schedule::class . ' instance.');
+        }
+
+        return $schedule;
+    }
+}
+
 if (!function_exists('storage')) {
     /**
      * A disk of config/storage.php: storage() is the default one (private).

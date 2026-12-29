@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Queue:** `dispatch(new SendInvoice($invoice))` leaves work to a worker (`luany queue:work`).
+  - `QUEUE_DRIVER=database` keeps the jobs in the `jobs` table of SQLite, MySQL or PostgreSQL; `sync`, the default, runs them at once.
+  - Several tries with growing waits, a time limit, delays, named queues, and `failed_jobs` for those that gave up. A job whose worker died is taken again.
+  - Models in a job are stored as their id and read again. What is stored is signed with `APP_KEY`.
+  - `app('mailer')->to(…)->queue('emails.welcome', […])` sends an email from a worker.
+- **Scheduler:** tasks at set times in `bootstrap/schedule.php`: `schedule()->call('prune', fn () => …)->daily('03:00')`. One line of cron runs them all.
+- **Tests:** `$this->fakeQueue()` keeps the jobs without running them.
+
+### Changed
+- New helper functions: `dispatch()` and `schedule()`. If the application declares a function with one of these names without `function_exists()`, rename it.
+
 ## [1.21.0] — 2026-12-29
 
 ### Added
@@ -15,6 +29,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - Only `true` allows, guests are refused unless the rule accepts them, and a rule that does not exist is an error.
 - **API tokens:** `apiTokens()->create($user, 'Mobile app', ['orders.read'])`, with abilities, expiry, revocation and the last use. Only the SHA-256 of a token is stored. The `AuthenticateToken` middleware accepts them on routes; needs the `api_tokens` table (`ApiTokens::createTableSql()`).
 - `CsrfMiddleware`: a request with an `Authorization: Bearer` header needs no CSRF token, and then its session does not sign anyone in.
+
+### Changed
+- New helper functions: `can()`, `gate()`, `authorize()` and `apiTokens()`. If the application declares a function with one of these names without `function_exists()`, PHP stops with "Cannot redeclare": rename it.
 
 ## [1.20.0] — 2026-12-29
 

@@ -9,6 +9,7 @@ use Luany\Framework\Http\Kernel;
 use Luany\Framework\Mail\Mailer;
 use Luany\Framework\Mail\Message;
 use Luany\Framework\Mail\Transport\ArrayTransport;
+use Luany\Framework\Queue\FakeQueue;
 use Luany\Framework\Security\SignedUrl;
 use Luany\Framework\Storage\Disk;
 use Luany\Framework\Storage\LocalDisk;
@@ -296,6 +297,21 @@ abstract class TestCase extends PHPUnitTestCase
         $storage->set($disk, $fake);
 
         return $fake;
+    }
+
+    /**
+     * From now on dispatch() only keeps the jobs:
+     *
+     *   $queue = $this->fakeQueue();
+     *   $this->post('/orders', […]);
+     *   $this->assertCount(1, $queue->jobs(SendInvoice::class));
+     */
+    protected function fakeQueue(): FakeQueue
+    {
+        $queue = new FakeQueue();
+        $this->app->instance('queue', $queue);
+
+        return $queue;
     }
 
     // ── The visitor ───────────────────────────────────────────────────────────
