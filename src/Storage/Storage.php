@@ -33,6 +33,12 @@ final class Storage
         return $this->disks[$name];
     }
 
+    /** The name of the disk of storage(). */
+    public function default(): string
+    {
+        return $this->default;
+    }
+
     /** Add a disk of your own, or replace one (in tests, in a provider). */
     public function set(string $name, Disk $disk): void
     {

@@ -78,7 +78,16 @@ final class S3Disk extends Disk
         // The size and the hash go before the contents: read it twice, from a copy if it cannot go back.
         if (!stream_get_meta_data($stream)['seekable']) {
             $copy = self::temporary();
-            stream_copy_to_stream($stream, $copy);
+            // Piece by piece, to know that every one was written.
+            while (!feof($stream)) {
+                $piece = fread($stream, 1048576);
+                if ($piece === false || @fwrite($copy, $piece) !== strlen($piece)) {
+                    throw new StorageException("File [{$path}] cannot be written: it could not be read, or the temporary directory is full.");
+                }
+            }
+            if (!fflush($copy)) {
+                throw new StorageException("File [{$path}] cannot be written: the temporary directory is full.");
+            }
             rewind($copy);
             $stream = $copy;
         }
