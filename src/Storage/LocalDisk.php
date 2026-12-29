@@ -48,7 +48,7 @@ final class LocalDisk extends Disk
         // Whole or not at all: a reader never sees half a file.
         $temporary = dirname($file) . '/.' . bin2hex(random_bytes(8)) . '.tmp';
         $target    = @fopen($temporary, 'xb');
-        $copied    = $target !== false && stream_copy_to_stream($stream, $target) !== false;
+        $copied    = $target !== false && @stream_copy_to_stream($stream, $target) !== false;
         $copied    = $target !== false && fclose($target) && $copied; // a full disk may only show here
         if (!$copied || !@rename($temporary, $file)) {
             @unlink($temporary);

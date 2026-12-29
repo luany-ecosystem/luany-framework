@@ -60,10 +60,16 @@ abstract class Disk
             return;
         }
         $stream = self::temporary();
-        fwrite($stream, $contents);
-        rewind($stream);
-        $this->write($path, $stream);
-        fclose($stream);
+        try {
+            // Above 2 MB it is a file: a full disk must not cut what is stored.
+            if (@fwrite($stream, $contents) !== strlen($contents) || !fflush($stream)) {
+                throw new StorageException("File [{$path}] cannot be written: the temporary directory is full.");
+            }
+            rewind($stream);
+            $this->write($path, $stream);
+        } finally {
+            fclose($stream);
+        }
     }
 
     /**
