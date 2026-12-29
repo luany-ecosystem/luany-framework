@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.20.0] — 2026-12-29
 
 ### Added
 - **File storage:** `storage()` saves, reads, lists, copies and deletes files on a disk: a directory of the server, or a bucket of Amazon S3 or a compatible service (no SDK needed).
