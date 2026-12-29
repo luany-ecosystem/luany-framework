@@ -177,6 +177,7 @@ final class PageCache implements ResetsAfterRequest
 
         $reads  = $this->visitorReads($request->reads(), $before, $vary);
         $reason = match (true) {
+            $response instanceof \Luany\Core\Http\FileResponse => 'sends a file',
             $response->getStatusCode() !== 200 => 'status ' . $response->getStatusCode(),
             $response->getCookies() !== [] || $this->cookiesSent() !== $cookies => 'sets a cookie',
             $reads !== []                      => 'reads ' . implode(', ', $reads) . ' (one page for each value: ->cache(vary: [...]))',
@@ -184,6 +185,10 @@ final class PageCache implements ResetsAfterRequest
                 ?? ($this->recorder?->wrote() ? 'wrote to the database' : null)
                 ?? $untracked(),
         };
+
+        if ($response instanceof \Luany\Core\Http\FileResponse) {
+            return $this->bypassed($response, (string) $reason);
+        }
 
         $body = $response->getBody();
         $used = $placeholder !== null && str_contains($body, $placeholder) ? $placeholder : null;

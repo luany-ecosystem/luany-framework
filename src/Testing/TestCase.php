@@ -9,6 +9,10 @@ use Luany\Framework\Http\Kernel;
 use Luany\Framework\Mail\Mailer;
 use Luany\Framework\Mail\Message;
 use Luany\Framework\Mail\Transport\ArrayTransport;
+use Luany\Framework\Security\SignedUrl;
+use Luany\Framework\Storage\Disk;
+use Luany\Framework\Storage\LocalDisk;
+use Luany\Framework\Storage\Storage;
 use Luany\Framework\Validation\Validator;
 use PHPUnit\Framework\TestCase as PHPUnitTestCase;
 
@@ -45,6 +49,10 @@ abstract class TestCase extends PHPUnitTestCase
     /** @var array<string, string> */
     private array $headers = [];
     private bool $sendCsrfToken = true;
+    /** @var list<string> */
+    private array $uploads = [];
+    /** @var list<string> */
+    private array $fakeDisks = [];
     private bool $rethrow = false;
     private ?\Throwable $thrown = null;
 
@@ -86,7 +94,24 @@ abstract class TestCase extends PHPUnitTestCase
         // Of this application: a test without one must not use its database.
         Validator::setPresenceVerifier(null);
         Validator::setTranslator(null);
+        if ($this->uploads !== []) {
+            Validator::setUploadedFileVerifier(null);
+            array_map(static fn (string $file): bool => @unlink($file), $this->uploads);
+        }
+        foreach ($this->fakeDisks as $directory) {
+            self::deleteDirectory($directory);
+        }
+        $this->uploads = $this->fakeDisks = [];
         parent::tearDown();
+    }
+
+    private static function deleteDirectory(string $directory): void
+    {
+        foreach (array_diff(@scandir($directory) ?: [], ['.', '..']) as $name) {
+            $path = $directory . '/' . $name;
+            is_dir($path) && !is_link($path) ? self::deleteDirectory($path) : @unlink($path);
+        }
+        @rmdir($directory);
     }
 
     /** The application under test: bootstrap/app.php of the project the test is in. Override to boot another one. */
@@ -222,6 +247,46 @@ abstract class TestCase extends PHPUnitTestCase
         $this->assertFalse($response->response->isRedirect(), 'More than 10 redirects in a row.');
 
         return $response;
+    }
+
+    /**
+     * A file to upload, as the browser sends it:
+     *
+     *   $this->request('POST', '/avatar', files: ['avatar' => $this->upload('me.png', $png)]);
+     *
+     * @return array{name: string, type: string, tmp_name: string, error: int, size: int}
+     */
+    protected function upload(string $name, string $contents): array
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'luany_upload_');
+        file_put_contents($file, $contents);
+        $this->uploads[] = $file;
+        Validator::setUploadedFileVerifier(fn (string $path): bool => in_array($path, $this->uploads, true));
+
+        return ['name' => $name, 'type' => 'application/octet-stream', 'tmp_name' => $file, 'error' => UPLOAD_ERR_OK, 'size' => strlen($contents)];
+    }
+
+    /**
+     * Replace a disk with an empty directory, deleted after the test: storage() and
+     * storage($disk) then use it.
+     */
+    protected function fakeStorage(string $disk = 'local'): Disk
+    {
+        $storage = $this->app->make('storage');
+        if (!$storage instanceof Storage) {
+            throw new \LogicException('Container entry [storage] must be a ' . Storage::class . ' instance.');
+        }
+        $directory = sys_get_temp_dir() . '/luany_storage_' . bin2hex(random_bytes(8));
+        $this->fakeDisks[] = $directory;
+        $fake = new LocalDisk($directory, url($disk === 'public' ? '/storage' : "/storage/{$disk}"), function (string $path, int $seconds, ?string $name) use ($disk): string {
+            $signer = $this->app->make('url.signer');
+            \assert($signer instanceof SignedUrl);
+
+            return url($signer->sign("/storage/_signed/{$disk}", ['path' => $path] + ($name === null ? [] : ['download' => $name]), $seconds));
+        });
+        $storage->set($disk, $fake);
+
+        return $fake;
     }
 
     // ── The visitor ───────────────────────────────────────────────────────────

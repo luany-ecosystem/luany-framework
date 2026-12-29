@@ -1299,9 +1299,15 @@ class Validator
             return false;
         }
 
+        return self::isUploadedFile($path);
+    }
+
+    /** Whether PHP received the file at $path in this request (see setUploadedFileVerifier()). */
+    public static function isUploadedFile(string $path): bool
+    {
         $verifier = static::$uploadedFileVerifier ?? 'is_uploaded_file';
 
-        return (bool) $verifier($path);
+        return $path !== '' && (bool) $verifier($path);
     }
 
     /**
