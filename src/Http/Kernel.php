@@ -332,6 +332,7 @@ class Kernel implements KernelInterface
             $e instanceof MethodNotAllowedException => [405, 'Method Not Allowed', ['Allow' => $e->getAllowHeaderValue()]],
             $e instanceof RouteNotFoundException    => [404, 'Not Found', []],
             is_a($e, Handler::MODEL_NOT_FOUND)      => [404, 'Not Found', []],
+            is_a($e, Handler::BAD_REQUEST)          => [400, 'Bad Request', []],
             default                                 => null,
         };
     }

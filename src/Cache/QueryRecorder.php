@@ -111,11 +111,13 @@ final class QueryRecorder implements QueryObserver
         }
 
         $lastInsertId = null;
-        if ($deps->insertedInto !== null) {
+        // Without the new key, every row of the table is invalidated. PostgreSQL is not asked: LASTVAL()
+        // may be the key of another table, and fails when there is none, which aborts the transaction.
+        if ($deps->insertedInto !== null && $connection->getDriverName() !== 'pgsql') {
             try {
                 $lastInsertId = $connection->lastInsertId();
             } catch (\Throwable) {
-                // no key available (e.g. PostgreSQL without a sequence): every row is invalidated
+                // no key available
             }
         }
         $tags = $deps->invalidatesAfter($lastInsertId);

@@ -68,6 +68,31 @@ class Psr15GlobalMiddlewareTest extends TestCase
         $this->assertSame('yes', $response->getHeaders()['X-Psr15'] ?? null);
     }
 
+    public function test_an_invalid_host_header_answers_400_and_is_not_logged(): void
+    {
+        if (!class_exists('Luany\Core\Exceptions\BadRequestException')) {
+            $this->markTestSkipped('Requires luany/core 1.6.1.');
+        }
+        $handler = new class extends \Luany\Framework\Exceptions\Handler {};
+        $error   = new \Luany\Core\Exceptions\BadRequestException('Unable to parse URI: http://foo:99999');
+
+        $this->assertFalse($handler->shouldReport($error));
+        $this->assertSame(400, $handler->render($error)->getStatusCode());
+        $this->assertStringNotContainsString('99999', $handler->render($error)->getBody());
+        $this->assertSame('{"message":"Bad Request"}', $handler->renderJson($error)->getBody());
+
+        if (!class_exists('Nyholm\Psr7\Factory\Psr17Factory') && !class_exists('GuzzleHttp\Psr7\HttpFactory')) {
+            return;
+        }
+        $kernel = $this->kernel();
+        Route::get('/psr', fn (Request $request) => (string) $request->toPsr()->getUri());
+        $this->assertSame(400, $kernel->handle(new Request('GET', '/psr', server: ['HTTP_HOST' => 'foo:99999']))->getStatusCode());
+        $json = $kernel->handle(new Request('GET', '/psr', headers: ['Accept' => 'application/json'], server: ['HTTP_HOST' => 'foo:99999']));
+        $this->assertSame(400, $json->getStatusCode());
+        $this->assertSame('Bad Request', json_decode($json->getBody(), true)['message']);
+        $this->assertSame(200, $kernel->handle(new Request('GET', '/psr', server: ['HTTP_HOST' => 'foo:8080']))->getStatusCode());
+    }
+
     public function test_invalid_global_middleware_is_still_rejected(): void
     {
         $kernel = $this->kernel();
