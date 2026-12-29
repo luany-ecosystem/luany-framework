@@ -39,8 +39,8 @@ final class AuthenticateToken implements MiddlewareInterface
         }
         foreach ($this->abilities as $ability) {
             if (!$found[0]->can($ability)) {
-                return Response::json(['message' => "This token does not have the ability [{$ability}]."], 403)
-                    ->header('WWW-Authenticate', 'Bearer error="insufficient_scope"');
+                // Without WWW-Authenticate: PHP turns the status into 401 when it sends that header.
+                return Response::json(['message' => "This token does not have the ability [{$ability}]."], 403);
             }
         }
         $auth->useToken(...$found);

@@ -94,7 +94,8 @@ final class ApiTokenTest extends TestCase
         $read  = apiTokens()->create($this->ana, 'r', ['orders.read']);
         $write = apiTokens()->create($this->ana, 'w', ['orders.read', 'orders.write']);
         $none  = apiTokens()->create($this->ana, 'n', []);
-        $this->post('/api/orders', [], self::bearer($read))->assertStatus(403);
+        $refused = $this->post('/api/orders', [], self::bearer($read))->assertStatus(403);
+        $this->assertNull($refused->header('WWW-Authenticate'), 'PHP would send 401');
         $this->post('/api/orders', [], self::bearer($none))->assertStatus(403);
         $this->post('/api/orders', [], self::bearer($write))->assertOk();
         $this->get('/api/reports', self::bearer($read))->assertOk();
