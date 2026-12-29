@@ -126,6 +126,41 @@ final class DiskTest extends TestCase
         $disk->delete('big.bin');
     }
 
+    /** The size of a file is limited to 1 MB, as when the disk is full. */
+    #[DataProvider('disks')]
+    public function test_a_file_is_never_cut(string $kind): void
+    {
+        if (!function_exists('posix_setrlimit') || !function_exists('pcntl_signal') || PHP_VERSION_ID < 80300) {
+            $this->markTestSkipped('Needs posix_setrlimit().');
+        }
+        $this->disk($kind); // skips without a server, makes the bucket
+        $code = sprintf(<<<'PHP'
+            require %s;
+            pcntl_signal(SIGXFSZ, SIG_IGN);
+            $disk = %s;
+            $disk->put('f', 'good');
+            posix_setrlimit(POSIX_RLIMIT_FSIZE, 1048576, 1048576);
+            $pipe = popen('head -c 3145728 /dev/zero 2>/dev/null', 'r');
+            foreach ([str_repeat('x', 3145728), $pipe] as $contents) {
+                try {
+                    $disk->put('f', $contents);
+                    echo 'stored ';
+                } catch (Luany\Framework\Storage\StorageException) {
+                    echo 'refused ';
+                }
+            }
+            echo $disk->get('f');
+            $disk->delete('f');
+            PHP,
+            var_export(dirname(__DIR__, 2) . '/vendor/autoload.php', true),
+            $kind === 'local'
+                ? 'new Luany\Framework\Storage\LocalDisk(' . var_export($this->root, true) . ')'
+                : 'new Luany\Framework\Storage\S3Disk("luany-tests", "us-east-1", getenv("LUANY_S3_KEY"), getenv("LUANY_S3_SECRET"), getenv("LUANY_S3_ENDPOINT"), true, "cut")'
+        );
+        exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code) . ' 2>&1', $output);
+        $this->assertSame('refused refused good', implode("\n", $output));
+    }
+
     public function test_a_path_cannot_leave_the_disk(): void
     {
         $disk = new LocalDisk($this->root);

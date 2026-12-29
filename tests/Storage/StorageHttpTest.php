@@ -110,6 +110,20 @@ final class StorageHttpTest extends TestCase
         $this->assertSame('mine', $this->get('/storage/mine')->body());
     }
 
+    public function test_the_fake_replaces_the_disk_in_use_and_is_as_strict(): void
+    {
+        config(['storage.default' => 's3']);
+        $this->app->forgetInstance('storage');
+        $fake = $this->fakeStorage();
+        $this->assertSame($fake, storage());
+        $this->assertSame($fake, storage('s3'));
+        $this->assertStringContainsString('x.png', storage()->url('x.png'));
+        $this->assertStringContainsString('/storage/x.png', $this->fakeStorage('public')->url('x.png'));
+
+        $this->expectException(\LogicException::class);
+        $this->fakeStorage('local')->url('x.png');
+    }
+
     public function test_the_default_disks_and_mistakes_in_the_settings(): void
     {
         $this->assertInstanceOf(LocalDisk::class, storage());

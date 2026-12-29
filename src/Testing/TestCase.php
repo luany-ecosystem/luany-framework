@@ -268,18 +268,27 @@ abstract class TestCase extends PHPUnitTestCase
     }
 
     /**
-     * Replace a disk with an empty directory, deleted after the test: storage() and
-     * storage($disk) then use it.
+     * Replace a disk with an empty directory, deleted after the test.
+     *
+     * @param string|null $disk null: the one storage() uses, whatever STORAGE_DISK says
      */
-    protected function fakeStorage(string $disk = 'local'): Disk
+    protected function fakeStorage(?string $disk = null): Disk
     {
         $storage = $this->app->make('storage');
         if (!$storage instanceof Storage) {
             throw new \LogicException('Container entry [storage] must be a ' . Storage::class . ' instance.');
         }
+        $disk ??= $storage->default();
+        // url() fails on the fake too when it fails on the real one: a local disk that is not public.
+        try {
+            $private = $storage->disk($disk) instanceof LocalDisk && !in_array($disk, $storage->served(), true);
+        } catch (\Throwable) {
+            $private = false; // S3 without settings
+        }
+        $url = $private ? null : url($disk === 'public' ? '/storage' : "/storage/{$disk}");
         $directory = sys_get_temp_dir() . '/luany_storage_' . bin2hex(random_bytes(8));
         $this->fakeDisks[] = $directory;
-        $fake = new LocalDisk($directory, url($disk === 'public' ? '/storage' : "/storage/{$disk}"), function (string $path, int $seconds, ?string $name) use ($disk): string {
+        $fake = new LocalDisk($directory, $url, function (string $path, int $seconds, ?string $name) use ($disk): string {
             $signer = $this->app->make('url.signer');
             \assert($signer instanceof SignedUrl);
 
