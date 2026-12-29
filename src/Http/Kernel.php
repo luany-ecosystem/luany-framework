@@ -34,7 +34,9 @@ use Luany\Framework\Support\Translator;
 use Luany\Framework\Validation\DatabasePresenceVerifier;
 use Luany\Framework\Validation\Validator;
 use Luany\Lte\Engine;
+use Luany\Framework\Auth\ApiTokens;
 use Luany\Framework\Auth\AuthManager;
+use Luany\Framework\Auth\Gate;
 use Luany\Framework\Auth\Hasher;
 use Luany\Framework\Auth\DatabaseTokenRepository;
 use Luany\Framework\Auth\EmailVerification;
@@ -764,6 +766,18 @@ class Kernel implements KernelInterface
 
             return $auth;
         }, scoped: true); // remembers the logged-in user: one per request
+
+        $this->registerDefault('gate', Gate::class, static fn (Application $app): Gate => new Gate(
+            static fn (): ?object => auth()->user(),
+            static function (string $policy) use ($app): object {
+                $made = $app->make($policy);
+
+                return is_object($made) ? $made : throw new \RuntimeException("The policy [{$policy}] cannot be built.");
+            },
+        ));
+
+        // API tokens in the api_tokens table of the 'db' connection.
+        $this->registerDefault('auth.tokens', ApiTokens::class, fn (): ApiTokens => new ApiTokens(fn (): object => $this->database(), auth()->provider()));
 
         // Signed URLs with the APP_KEY (resolved on first use).
         $this->registerDefault('url.signer', SignedUrl::class, function (Application $app) {

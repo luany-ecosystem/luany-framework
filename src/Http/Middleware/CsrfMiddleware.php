@@ -62,13 +62,31 @@ class CsrfMiddleware implements MiddlewareInterface
 
     public function handle(Request $request, callable $next): Response
     {
-        if ($this->shouldVerify($request) && !$this->tokensMatch($request)) {
+        if ($this->shouldVerify($request) && !$this->tokensMatch($request) && !$this->isApiRequest($request)) {
             return $request->expectsJson()
                 ? Response::json(['message' => 'CSRF token mismatch.'], $this->failureStatus)
                 : Response::make('CSRF token mismatch.', $this->failureStatus);
         }
 
         return $next($request);
+    }
+
+    /**
+     * A request with an API token needs no CSRF token, as long as the session
+     * does not count: what another site can make a browser send is the cookie.
+     */
+    private function isApiRequest(Request $request): bool
+    {
+        if (AuthenticateToken::bearer($request) === null) {
+            return false;
+        }
+        try {
+            auth()->ignoreSession();
+        } catch (\Throwable) {
+            return false; // no way to ignore it
+        }
+
+        return true;
     }
 
     /**

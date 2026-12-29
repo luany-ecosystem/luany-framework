@@ -516,6 +516,48 @@ if (!function_exists('auth')) {
     }
 }
 
+if (!function_exists('gate')) {
+    /** The rules that say who may do what: gate()->define('see-reports', fn (User $user) => …). */
+    function gate(): \Luany\Framework\Auth\Gate
+    {
+        $gate = app('gate');
+        if (!$gate instanceof \Luany\Framework\Auth\Gate) {
+            throw new \RuntimeException('Container entry [gate] must be a ' . \Luany\Framework\Auth\Gate::class . ' instance.');
+        }
+
+        return $gate;
+    }
+}
+
+if (!function_exists('can')) {
+    /** Whether the current user may do it: can('see-reports'), can('update', $post), can('create', Post::class). */
+    function can(string $ability, mixed ...$arguments): bool
+    {
+        return gate()->allows($ability, ...$arguments);
+    }
+}
+
+if (!function_exists('authorize')) {
+    /** Like can(), but answers 403 when it is not allowed. */
+    function authorize(string $ability, mixed ...$arguments): void
+    {
+        gate()->authorize($ability, ...$arguments);
+    }
+}
+
+if (!function_exists('apiTokens')) {
+    /** Tokens for API clients: apiTokens()->create($user, 'Mobile app', ['orders.read']). */
+    function apiTokens(): \Luany\Framework\Auth\ApiTokens
+    {
+        $tokens = app('auth.tokens');
+        if (!$tokens instanceof \Luany\Framework\Auth\ApiTokens) {
+            throw new \RuntimeException('Container entry [auth.tokens] must be a ' . \Luany\Framework\Auth\ApiTokens::class . ' instance.');
+        }
+
+        return $tokens;
+    }
+}
+
 if (!function_exists('storage')) {
     /**
      * A disk of config/storage.php: storage() is the default one (private).
