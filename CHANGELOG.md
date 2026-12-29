@@ -6,6 +6,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Data cache:** `cache()` keeps values between requests: `remember`, `get`, `put`, `add`, `pull`, `forget`, `increment`, `decrement`, `flush`. It is a PSR-16 cache (`Psr\SimpleCache\CacheInterface` in the container). Values live in `storage/cache/data`; `CACHE_STORE=array` keeps them in memory, and a provider can bind `cache.store` to a store of its own.
+- **`remember(..., watch: true)`** also forgets the value when the rows and tables it was calculated from change, as the page cache does.
+- **`cache()->lock('import', seconds: 300)`** lets one process at a time do something.
+- A stored page that used a cached value is forgotten when that value changes or expires.
+- `Testing\TestCase` gives each test an empty cache.
+
+### Fixed
+- The page cache deleted files it had not written when `PAGE_CACHE_PATH` was a directory with other things in `pages/`. It now touches only its own.
+- The page cache's directory now has its own `.gitignore`. Projects created from the skeleton or the starter did not ignore `storage/cache/pages`, so stored pages could be committed. A directory that already exists needs the line `/storage/cache/pages/` in the project's `.gitignore`.
+
+### Changed
+- New dependency: `psr/simple-cache`.
+
 ## [1.18.2] — 2026-12-29
 
 ### Fixed

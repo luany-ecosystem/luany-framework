@@ -4,6 +4,7 @@ namespace Luany\Framework\Testing;
 
 use Luany\Core\Http\Response;
 use Luany\Framework\Application;
+use Luany\Framework\Cache\ArrayStore;
 use Luany\Framework\Cache\FilePageStore;
 use Luany\Framework\Http\Kernel;
 use Luany\Framework\Session\FileSession;
@@ -272,10 +273,10 @@ final class StateLeakDetector
             return;
         }
 
-        if ($value instanceof FilePageStore) {
-            // Stored pages are shared by every visitor on purpose. Reached from the
+        if ($value instanceof FilePageStore || $value instanceof ArrayStore) {
+            // Stored pages and cached values are shared by every visitor on purpose. Reached from the
             // page cache, its recorder or any connection, so not matched by path.
-            $out[$path] = '(the page store)';
+            $out[$path] = '(the cache)';
             return;
         }
 

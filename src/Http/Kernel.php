@@ -10,8 +10,12 @@ use Luany\Core\Middleware\MiddlewareInterface;
 use Luany\Core\Middleware\Pipeline;
 use Luany\Core\Routing\Route;
 use Luany\Framework\Application;
+use Luany\Framework\Cache\ArrayStore;
+use Luany\Framework\Cache\Cache;
 use Luany\Framework\Cache\FilePageStore;
+use Luany\Framework\Cache\FileStore;
 use Luany\Framework\Cache\PageCache;
+use Luany\Framework\Cache\Store;
 use Luany\Framework\Cache\QueryRecorder;
 use Luany\Framework\Http\Middleware\LocaleMiddleware;
 use Luany\Framework\Container\MissingModelException;
@@ -141,6 +145,7 @@ class Kernel implements KernelInterface
         $this->registerMail();
         $this->registerResolver();
         $this->registerPageCache();
+        $this->registerCache();
         $this->loadRoutes();
         $this->app->bootProviders();
         $this->configurePresenceVerifier(); // after providers: they may bind 'db' or set their own
@@ -1007,9 +1012,7 @@ class Kernel implements KernelInterface
         };
 
         $this->registerDefault('page_cache', PageCache::class, function (Application $app) use ($get, $report): PageCache {
-            $path = (string) $get('cache.pages.path', 'PAGE_CACHE_PATH', '');
-            $path = $path === '' ? $app->storagePath('cache/pages')
-                : (str_starts_with($path, '/') || preg_match('#^[A-Za-z]:[\\\\/]#', $path) ? $path : $app->basePath($path));
+            $path  = self::storagePath($app, (string) $get('cache.pages.path', 'PAGE_CACHE_PATH', ''), 'cache/pages');
             $store = new FilePageStore($path, max(1, (int) $get('cache.pages.max_mb', 'PAGE_CACHE_MAX_MB', 256)) * 1024 * 1024);
 
             $recorder = interface_exists(\Luany\Database\QueryObserver::class) ? new QueryRecorder($store, $report) : null;
@@ -1039,6 +1042,68 @@ class Kernel implements KernelInterface
                 }
             });
         }
+    }
+
+    /**
+     * app('cache') / cache(): values kept between requests.
+     *
+     *   default  cache.default    | CACHE_STORE  file (default) | array (tests)
+     *   path     cache.data.path  | CACHE_PATH   (default storage/cache/data)
+     *
+     * A provider can bind [cache.store] to a Store of its own.
+     */
+    private function registerCache(): void
+    {
+        $this->registerDefault('cache.store', Store::class, function (Application $app): Store {
+            $config = $app->make('config');
+            $get    = fn (string $key, string $env, string $default): string => (string) (($config instanceof Config ? $config->get($key) : null) ?? env($env, $default));
+
+            return match ($name = $get('cache.default', 'CACHE_STORE', 'file')) {
+                'file'  => new FileStore(self::storagePath($app, $get('cache.data.path', 'CACHE_PATH', ''), 'cache/data')),
+                'array' => new ArrayStore(),
+                default => throw new \InvalidArgumentException("Unknown cache store [{$name}]: use file or array, or bind [cache.store] in a provider."),
+            };
+        });
+
+        $this->registerDefault('cache', Cache::class, function (Application $app): Cache {
+            $store = $app->make('cache.store');
+            if (!$store instanceof Store) {
+                throw new \RuntimeException('Container entry [cache.store] must implement ' . Store::class . '.');
+            }
+            $reported = false;
+
+            return new Cache(
+                $store,
+                fn (): ?PageCache => $this->pageCache(),
+                function (): ?string {
+                    $pages      = $this->pageCache();
+                    $connection = $this->resolvedInstance('connection');
+
+                    return match (true) {
+                        $pages === null => 'the page cache is off',
+                        $connection instanceof \Luany\Database\Connection && $connection->transactionLevel() > 0 => 'inside a transaction',
+                        default => $this->untrackedDatabase($pages),
+                    };
+                },
+                function (\Throwable $e) use (&$reported): void {
+                    if (!$reported) {
+                        $reported = true;
+                        $this->logException($e);
+                    }
+                },
+            );
+        });
+        $this->registerDefault(\Psr\SimpleCache\CacheInterface::class, null, fn (Application $app): mixed => $app->make('cache'));
+    }
+
+    /** $path relative to the project or absolute; empty: $default in storage/. */
+    private static function storagePath(Application $app, string $path, string $default): string
+    {
+        return match (true) {
+            $path === '' => $app->storagePath($default),
+            str_starts_with($path, '/') || preg_match('#^[A-Za-z]:[\\\\/]#', $path) === 1 => $path,
+            default => $app->basePath($path),
+        };
     }
 
     /**

@@ -4,6 +4,7 @@ namespace Luany\Framework\Testing;
 
 use Luany\Core\Http\Request;
 use Luany\Framework\Application;
+use Luany\Framework\Cache\ArrayStore;
 use Luany\Framework\Http\Kernel;
 use Luany\Framework\Mail\Mailer;
 use Luany\Framework\Mail\Message;
@@ -62,6 +63,9 @@ abstract class TestCase extends PHPUnitTestCase
         $this->session = new ArraySession();
         $this->app     = $this->createApplication();
         $this->app->instance('session', $this->session);
+        if (!$this->app->bound('cache.store')) {
+            $this->app->instance('cache.store', new ArrayStore()); // each test starts with an empty cache
+        }
 
         $kernel = $this->app->make(Kernel::class);
         if (!$kernel instanceof Kernel) {
