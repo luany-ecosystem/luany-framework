@@ -6,6 +6,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Authorization:** rules that say who may do what.
+  - `gate()->define('see-reports', fn (User $user) => …)` for a rule; `App\Policies\PostPolicy` for the rules of a model, found by its name.
+  - `can('update', $post)` in code and templates, `authorize('update', $post)` to answer 403, and the `Can` middleware for routes.
+  - Only `true` allows, guests are refused unless the rule accepts them, and a rule that does not exist is an error.
+- **API tokens:** `apiTokens()->create($user, 'Mobile app', ['orders.read'])`, with abilities, expiry, revocation and the last use. Only the SHA-256 of a token is stored. The `AuthenticateToken` middleware accepts them on routes; needs the `api_tokens` table (`ApiTokens::createTableSql()`).
+- `CsrfMiddleware`: a request with an `Authorization: Bearer` header needs no CSRF token, and then its session does not sign anyone in.
+
 ## [1.20.0] — 2026-12-29
 
 ### Added
@@ -14,12 +24,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - `putUpload('avatars', $file)` stores an upload with a random name and the extension of what it really contains.
   - `temporaryUrl($path, 300)` gives a signed address to a private file that expires.
   - `response()` and `download()` send a file from a controller, in pieces.
-- **Authorization:** rules that say who may do what.
-  - `gate()->define('see-reports', fn (User $user) => …)` for a rule; `App\Policies\PostPolicy` for the rules of a model, found by its name.
-  - `can('update', $post)` in code and templates, `authorize('update', $post)` to answer 403, and the `Can` middleware for routes.
-  - Only `true` allows, guests are refused unless the rule accepts them, and a rule that does not exist is an error.
-- **API tokens:** `apiTokens()->create($user, 'Mobile app', ['orders.read'])`, with abilities, expiry, revocation and the last use. Only the SHA-256 of a token is stored. The `AuthenticateToken` middleware accepts them on routes; needs the `api_tokens` table (`ApiTokens::createTableSql()`).
-- `CsrfMiddleware`: a request with an `Authorization: Bearer` header needs no CSRF token, and then its session does not sign anyone in.
 - **Tests:** `$this->fakeStorage('public')` and `$this->upload('me.png', $contents)`.
 
 ### Changed

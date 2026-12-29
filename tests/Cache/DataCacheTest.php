@@ -73,7 +73,7 @@ final class DataCacheTest extends PageCacheTestCase
         $this->assertTrue($cache->add('one', 2));
         $this->assertSame(5, $cache->increment('n', 5), 'an expired number starts again, and kept its first expiry');
 
-        $files = new FileStore($this->base . '/data');
+        $files = new FileStore($this->base . '/data', pruneEvery: PHP_INT_MAX); // only when the test asks
         $files->put('data:old', 'x', time() - 1);
         $files->put('data:new', 'x', time() + 60);
         $this->assertSame(1, $files->prune());
