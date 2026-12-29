@@ -1192,6 +1192,8 @@ class Kernel implements KernelInterface
         $this->boot();
         $queue = $this->app->make('queue.database');
         \assert($queue instanceof DatabaseQueue);
+        // Always something to compare with: a cache cleared after queue:restart must not hide it.
+        cache()->add(self::RESTART_WORKERS, bin2hex(random_bytes(8)));
         $started = cache()->get(self::RESTART_WORKERS);
 
         return new QueueWorker(
@@ -1207,7 +1209,7 @@ class Kernel implements KernelInterface
                 }
                 $report($event, $job, $error, $seconds);
             },
-            static fn (): bool => ($now = cache()->get(self::RESTART_WORKERS)) !== null && $now !== $started,
+            static fn (): bool => cache()->get(self::RESTART_WORKERS) !== $started,
         );
     }
 

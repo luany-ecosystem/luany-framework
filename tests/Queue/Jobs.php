@@ -85,3 +85,16 @@ final class ClosureJob extends Job
 
     public function handle(): void {}
 }
+
+final class BadBackoffJob extends Job
+{
+    public function handle(): void
+    {
+        throw new \DomainException('the job');
+    }
+
+    public function backoff(int $attempt): int
+    {
+        throw new \LogicException('the wait');
+    }
+}

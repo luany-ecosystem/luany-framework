@@ -219,6 +219,38 @@ final class QueueTest extends TestCase
         $this->assertSame(1, $this->work(maxJobs: 1));
     }
 
+    public function test_clearing_the_cache_does_not_undo_a_restart(): void
+    {
+        $kernel = $this->app->make(Kernel::class);
+        \assert($kernel instanceof Kernel);
+        foreach (['first restart', 'later one'] as $case) {
+            dispatch(new RecordJob('a'));
+            dispatch(new RecordJob('b'));
+            $worker = $kernel->queueWorker(function () use ($kernel): void {
+                $kernel->restartQueueWorkers();
+                cache()->clear();
+            });
+            $this->assertSame(1, $worker->work(untilEmpty: true), $case);
+            $this->assertSame(1, $this->work(), $case);
+            $kernel->restartQueueWorkers();
+        }
+    }
+
+    public function test_an_error_in_backoff_does_not_stop_the_worker(): void
+    {
+        dispatch(new BadBackoffJob());
+        dispatch(new RecordJob('next'));
+        $kernel = $this->app->make(Kernel::class);
+        \assert($kernel instanceof Kernel);
+        $seen = [];
+        $worker = $kernel->queueWorker(function (string $event, $job, ?\Throwable $e) use (&$seen): void {
+            $seen[] = [$event, $e?->getMessage()];
+        });
+        $this->assertSame(2, $worker->work(untilEmpty: true));
+        $this->assertSame([['retry', 'the job'], ['retry', 'the wait'], ['done', null]], $seen);
+        $this->assertSame(['next'], Done::$log);
+    }
+
     public function test_sync_runs_at_once_and_fake_only_keeps(): void
     {
         config(['queue.default' => 'sync']);

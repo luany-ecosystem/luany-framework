@@ -102,8 +102,18 @@ final class Worker
             return;
         }
         if (!$final && $stored->attempt < $stored->tries) {
-            $this->queue->retryLater($stored, $job?->backoff($stored->attempt) ?? 60);
+            $wait = 60;
+            $wrong = null;
+            try {
+                $wait = $job?->backoff($stored->attempt) ?? $wait;
+            } catch (\Throwable $wrong) {
+            }
+            $this->queue->retryLater($stored, $wait);
             ($this->report)('retry', $stored, $error, microtime(true) - $start);
+            if ($wrong !== null) {
+                ($this->report)('retry', $stored, $wrong, 0.0);
+                ($this->reset)();
+            }
 
             return;
         }

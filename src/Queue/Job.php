@@ -18,7 +18,8 @@ namespace Luany\Framework\Queue;
  * saying so): write handle() so that repeating it does no harm.
  *
  * Models among its properties are kept as their class and id, and read again
- * when it runs.
+ * when it runs. Only there and in arrays: a model inside another object is
+ * stored whole, hidden columns included, and is not read again.
  */
 abstract class Job
 {
