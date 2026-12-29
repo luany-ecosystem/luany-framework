@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.21.0] — 2026-12-29
 
 ### Added
 - **Authorization:** rules that say who may do what.
