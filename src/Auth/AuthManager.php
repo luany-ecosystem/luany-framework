@@ -28,6 +28,7 @@ class AuthManager
 
     private ?object $user = null;
     private bool $resolved = false;
+    private ?ApiToken $token = null;
 
     /** @var \Closure(): void|null Called after login/logout (rotates the CSRF token). */
     private ?\Closure $onChange = null;
@@ -94,6 +95,7 @@ class AuthManager
         $this->session->set(self::SESSION_KEY, $this->provider->idOf($user));
         $this->session->set(self::PASSWORD_KEY, $this->fingerprint($user));
         $this->user     = $user;
+        $this->token    = null;
         $this->resolved = true;
         $this->changed();
     }
@@ -106,8 +108,31 @@ class AuthManager
         }
         $this->session->regenerate();
         $this->user     = null;
+        $this->token    = null;
         $this->resolved = true;
         $this->changed();
+    }
+
+    /** For the rest of this request the user is the token's (AuthenticateToken middleware). */
+    public function useToken(ApiToken $token, object $user): void
+    {
+        $this->user     = $user;
+        $this->token    = $token;
+        $this->resolved = true;
+    }
+
+    /** The API token of this request; null when the user signed in with a session. */
+    public function token(): ?ApiToken
+    {
+        return $this->token;
+    }
+
+    /** For the rest of this request nobody is signed in, whatever the session says. */
+    public function ignoreSession(): void
+    {
+        $this->user     = null;
+        $this->token    = null;
+        $this->resolved = true;
     }
 
     public function user(): ?object
