@@ -9,17 +9,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- **File storage:** `storage()` saves, reads, lists, copies and deletes files on a disk: a directory of the server, or a bucket of Amazon S3 or a compatible service (no SDK needed).
-  - Files are private by default. `storage('public')` keeps those anyone can open, at `/storage/…`. The application serves them, so an uploaded PHP file can never run; there is no link to create in `public/`.
-  - `putUpload('avatars', $file)` stores an upload with a random name and the extension of what it really contains.
-  - `temporaryUrl($path, 300)` gives a signed address to a private file that expires.
-  - `response()` and `download()` send a file from a controller, in pieces.
-- **Authorization:** rules that say who may do what.
-  - `gate()->define('see-reports', fn (User $user) => …)` for a rule; `App\Policies\PostPolicy` for the rules of a model, found by its name.
-  - `can('update', $post)` in code and templates, `authorize('update', $post)` to answer 403, and the `Can` middleware for routes.
-  - Only `true` allows, guests are refused unless the rule accepts them, and a rule that does not exist is an error.
-- **API tokens:** `apiTokens()->create($user, 'Mobile app', ['orders.read'])`, with abilities, expiry, revocation and the last use. Only the SHA-256 of a token is stored. The `AuthenticateToken` middleware accepts them on routes; needs the `api_tokens` table (`ApiTokens::createTableSql()`).
-- `CsrfMiddleware`: a request with an `Authorization: Bearer` header needs no CSRF token, and then its session does not sign anyone in.
 - **Queue:** `dispatch(new SendInvoice($invoice))` leaves work to a worker (`luany queue:work`).
   - `QUEUE_DRIVER=database` keeps the jobs in the `jobs` table of SQLite, MySQL or PostgreSQL; `sync`, the default, runs them at once.
   - Several tries with growing waits, a time limit, delays, named queues, and `failed_jobs` for those that gave up. A job whose worker died is taken again.
@@ -27,6 +16,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - `app('mailer')->to(…)->queue('emails.welcome', […])` sends an email from a worker.
 - **Scheduler:** tasks at set times in `bootstrap/schedule.php`: `schedule()->call('prune', fn () => …)->daily('03:00')`. One line of cron runs them all.
 - **Tests:** `$this->fakeQueue()` keeps the jobs without running them.
+- **Authorization:** rules that say who may do what.
+  - `gate()->define('see-reports', fn (User $user) => …)` for a rule; `App\Policies\PostPolicy` for the rules of a model, found by its name.
+  - `can('update', $post)` in code and templates, `authorize('update', $post)` to answer 403, and the `Can` middleware for routes.
+  - Only `true` allows, guests are refused unless the rule accepts them, and a rule that does not exist is an error.
+- **API tokens:** `apiTokens()->create($user, 'Mobile app', ['orders.read'])`, with abilities, expiry, revocation and the last use. Only the SHA-256 of a token is stored. The `AuthenticateToken` middleware accepts them on routes; needs the `api_tokens` table (`ApiTokens::createTableSql()`).
+- `CsrfMiddleware`: a request with an `Authorization: Bearer` header needs no CSRF token, and then its session does not sign anyone in.
+
+### Changed
+- New helper functions: `dispatch()`, `schedule()`, `can()`, `gate()`, `authorize()` and `apiTokens()`. If the application declares a function with one of these names without `function_exists()`, PHP stops with "Cannot redeclare": rename it.
+
+## [1.20.0] — 2026-12-29
+
+### Added
+- **File storage:** `storage()` saves, reads, lists, copies and deletes files on a disk: a directory of the server, or a bucket of Amazon S3 or a compatible service (no SDK needed).
+  - Files are private by default. `storage('public')` keeps those anyone can open, at `/storage/…`. The application serves them, so an uploaded PHP file can never run; there is no link to create in `public/`.
+  - `putUpload('avatars', $file)` stores an upload with a random name and the extension of what it really contains.
+  - `temporaryUrl($path, 300)` gives a signed address to a private file that expires.
+  - `response()` and `download()` send a file from a controller, in pieces.
 - **Tests:** `$this->fakeStorage('public')` and `$this->upload('me.png', $contents)`.
 
 ### Changed
