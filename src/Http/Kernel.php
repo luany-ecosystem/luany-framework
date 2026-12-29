@@ -43,6 +43,13 @@ use Luany\Framework\Auth\EmailVerification;
 use Luany\Framework\Auth\ModelUserProvider;
 use Luany\Framework\Auth\PasswordBroker;
 use Luany\Framework\Http\Middleware\Authenticate;
+use Luany\Framework\Queue\DatabaseQueue;
+use Luany\Framework\Queue\Job;
+use Luany\Framework\Queue\Queue;
+use Luany\Framework\Queue\StoredJob;
+use Luany\Framework\Queue\SyncQueue;
+use Luany\Framework\Queue\Worker as QueueWorker;
+use Luany\Framework\Schedule\Schedule;
 use Luany\Framework\Security\SignedUrl;
 use Luany\Framework\Storage\Disk;
 use Luany\Framework\Storage\LocalDisk;
@@ -116,6 +123,9 @@ class Kernel implements KernelInterface
 
     /** Where signed addresses of private files point: /storage/_signed/{disk}. */
     private const PRIVATE_FILES = '/storage/_signed/';
+    private const RESTART_WORKERS = 'luany.queue.restart';
+
+    private bool $scheduleLoaded = false;
 
     private bool $booted = false;
 
@@ -157,6 +167,7 @@ class Kernel implements KernelInterface
         $this->registerPageCache();
         $this->registerCache();
         $this->registerStorage();
+        $this->registerQueue();
         $this->loadRoutes();
         $this->app->bootProviders();
         $this->configurePresenceVerifier(); // after providers: they may bind 'db' or set their own
@@ -1127,6 +1138,98 @@ class Kernel implements KernelInterface
             );
         });
         $this->registerDefault(\Psr\SimpleCache\CacheInterface::class, null, fn (Application $app): mixed => $app->make('cache'));
+    }
+
+    /**
+     * app('queue') / dispatch(). Settings: queue.default | QUEUE_DRIVER
+     *   sync (default)  the job runs at once, where it is dispatched
+     *   database        the `jobs` table; run a worker: luany queue:work
+     *
+     * A provider can bind [queue] to a Queue of its own.
+     */
+    private function registerQueue(): void
+    {
+        $this->registerDefault('queue.database', DatabaseQueue::class, function (Application $app): DatabaseQueue {
+            $config = $app->make('config');
+
+            return new DatabaseQueue(fn (): object => $this->database(), (string) (($config instanceof Config ? $config->get('app.key') : null) ?? env('APP_KEY', '')));
+        });
+        $this->registerDefault('queue', Queue::class, function (Application $app): object {
+            $config = $app->make('config');
+            $driver = (string) (($config instanceof Config ? $config->get('queue.default') : null) ?? env('QUEUE_DRIVER', 'sync'));
+
+            return match ($driver) {
+                'sync'     => new SyncQueue($this->runJob(...)),
+                'database' => (object) $app->make('queue.database'),
+                default    => throw new \InvalidArgumentException("Unknown queue driver [{$driver}]: use sync or database, or bind [queue] in a provider."),
+            };
+        });
+        $this->registerDefault('schedule', Schedule::class, fn (): Schedule => new Schedule(
+            static fn (): Cache => cache(),
+            function (): void {
+                AfterResponse::flush();
+                $this->reset();
+            },
+        ));
+    }
+
+    private function runJob(Job $job): void
+    {
+        if (!method_exists($job, 'handle')) {
+            throw new \LogicException($job::class . ' needs a handle() method.');
+        }
+        $this->app->call([$job, 'handle']);
+    }
+
+    /**
+     * What runs the jobs of the `jobs` table (luany queue:work).
+     *
+     * @param callable(string, StoredJob, ?\Throwable, float): void $report done, retry or failed; and the seconds it took
+     */
+    public function queueWorker(callable $report): QueueWorker
+    {
+        $this->boot();
+        $queue = $this->app->make('queue.database');
+        \assert($queue instanceof DatabaseQueue);
+        $started = cache()->get(self::RESTART_WORKERS);
+
+        return new QueueWorker(
+            $queue,
+            $this->runJob(...),
+            function (): void {
+                AfterResponse::flush();
+                $this->reset();
+            },
+            function (string $event, StoredJob $job, ?\Throwable $error, float $seconds) use ($report): void {
+                if ($error !== null) {
+                    $this->logException($error);
+                }
+                $report($event, $job, $error, $seconds);
+            },
+            static fn (): bool => ($now = cache()->get(self::RESTART_WORKERS)) !== null && $now !== $started,
+        );
+    }
+
+    /** Every worker stops after the job it is doing, for its supervisor to start it with the new code. */
+    public function restartQueueWorkers(): void
+    {
+        $this->boot();
+        cache()->put(self::RESTART_WORKERS, bin2hex(random_bytes(8)));
+    }
+
+    /** The tasks of routes/schedule.php and of the providers. */
+    public function schedule(): Schedule
+    {
+        $this->boot();
+        $schedule = $this->app->make('schedule');
+        \assert($schedule instanceof Schedule);
+        $file = $this->app->routesPath('schedule.php');
+        if (!$this->scheduleLoaded && is_file($file)) {
+            (static fn (string $file) => require $file)($file);
+        }
+        $this->scheduleLoaded = true;
+
+        return $schedule;
     }
 
     /**

@@ -63,14 +63,32 @@ class Mailer
      */
     public function sendView(Message $message, string $view, array $data = []): void
     {
+        $this->render($message, $view, $data);
+        $this->sendMessage($message);
+    }
+
+    /**
+     * Render a view into the message bodies and leave it to a worker.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function queueView(Message $message, string $view, array $data = [], string $queue = 'default'): void
+    {
+        $this->render($message, $view, $data);
+        $message->from ??= $this->from;
+        $message->assertSendable(); // now, where the mistake can be seen
+        dispatch(new SendMessage($message), queue: $queue);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function render(Message $message, string $view, array $data): void
+    {
         $data += ['assunto' => $message->subject, 'subject' => $message->subject];
 
         $message->html(($this->render)($view, $data));
         $message->text(($this->exists)($view . '_text')
             ? ($this->render)($view . '_text', $data)
             : self::textFromHtml($message->html));
-
-        $this->sendMessage($message);
     }
 
     public function transport(): Transport

@@ -66,6 +66,17 @@ final class PendingMail
         $this->mailer->sendView($this->message, $view, $data);
     }
 
+    /**
+     * Like send(), but a worker sends it, and tries again if the server fails.
+     * The view is rendered now; attachments are read when it is sent.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function queue(string $view, array $data = [], string $queue = 'default'): void
+    {
+        $this->mailer->queueView($this->message, $view, $data, $queue);
+    }
+
     /** Send without a view. */
     public function sendText(string $text, string $html = ''): void
     {
