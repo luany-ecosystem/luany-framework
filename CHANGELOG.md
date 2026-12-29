@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.19.0] — 2026-12-29
 
 ### Added
 - **Data cache:** `cache()` keeps values between requests: `remember`, `get`, `put`, `add`, `pull`, `forget`, `increment`, `decrement`, `flush`. It is a PSR-16 cache (`Psr\SimpleCache\CacheInterface` in the container). Values live in `storage/cache/data`; `CACHE_STORE=array` keeps them in memory, and a provider can bind `cache.store` to a store of its own.
