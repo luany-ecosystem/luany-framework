@@ -50,6 +50,8 @@ final class PageCache implements ResetsAfterRequest
     /** The epoch when the request started, before anything was read. */
     private ?string $epoch = null;
 
+    private readonly Recording $recording;
+
     /** The CSRF service in placeholder mode while a page is recorded. */
     private ?CsrfToken $placeholding = null;
 
@@ -69,11 +71,19 @@ final class PageCache implements ResetsAfterRequest
         private readonly ?\Closure $csrf = null,
         private readonly string $sessionCookie = 'PHPSESSID',
         private readonly ?\Closure $report = null,
-    ) {}
+    ) {
+        $this->recording = $recorder?->recording() ?? new Recording($store);
+    }
 
     public function store(): FilePageStore
     {
         return $this->store;
+    }
+
+    /** What the page being rendered depends on. */
+    public function recording(): Recording
+    {
+        return $this->recording;
     }
 
     public function recorder(): ?QueryRecorder
@@ -90,7 +100,8 @@ final class PageCache implements ResetsAfterRequest
     {
         $request->trackReads();
         $this->epoch = $this->attempt(fn (): string => $this->store->epoch());
-        $this->recorder?->start();
+        $this->recording->start();
+        $this->recorder?->forgetWrites();
     }
 
     /**
@@ -135,7 +146,7 @@ final class PageCache implements ResetsAfterRequest
             return $this->record($request, $settings, $vary, $before, $key, $epoch, $action, $untracked, $page !== null);
         } finally {
             $this->stopPlaceholding();
-            $this->recorder?->stop();
+            $this->recording->stop();
             $this->epoch = null;
         }
     }
@@ -178,7 +189,7 @@ final class PageCache implements ResetsAfterRequest
         $used = $placeholder !== null && str_contains($body, $placeholder) ? $placeholder : null;
 
         if ($reason === null) {
-            $versions = $this->recorder?->versions() ?? [];
+            $versions = $this->recording->versions();
             $headers  = [];
             foreach ($response->getHeaders() as $name => $value) {
                 $headers[(string) $name] = (string) $value;
@@ -191,7 +202,7 @@ final class PageCache implements ResetsAfterRequest
                     'headers'  => $headers,
                     'body'     => $body,
                     'csrf'     => $used,
-                    'expires'  => time() + max(1, (int) ($settings['ttl'] ?? 60)),
+                    'expires'  => min(time() + max(1, (int) ($settings['ttl'] ?? 60)), $this->recording->expires() ?? PHP_INT_MAX),
                     'epoch'    => $epoch,
                     'versions' => $versions,
                 ]);
@@ -257,6 +268,7 @@ final class PageCache implements ResetsAfterRequest
     {
         $this->stopPlaceholding();
         $this->epoch = null;
+        $this->recording->reset();
         $this->recorder?->reset();
     }
 

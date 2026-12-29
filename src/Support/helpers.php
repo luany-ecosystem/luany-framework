@@ -164,6 +164,25 @@ if (!function_exists('config')) {
     }
 }
 
+if (!function_exists('cache')) {
+    /**
+     * Values kept between requests.
+     *
+     *   cache()->remember('rates', 3600, fn () => $api->rates());
+     *   cache()->remember('stats', 3600, fn () => Order::query()->count(), watch: true);
+     *   cache()->put('key', $value, 60);   cache()->get('key');   cache()->forget('key');
+     */
+    function cache(): \Luany\Framework\Cache\Cache
+    {
+        $cache = app('cache');
+        if (!$cache instanceof \Luany\Framework\Cache\Cache) {
+            throw new \RuntimeException('Container entry [cache] must be a ' . \Luany\Framework\Cache\Cache::class . ' instance.');
+        }
+
+        return $cache;
+    }
+}
+
 if (!function_exists('page_cache')) {
     /**
      * The automatic page cache (routes with ->cache(ttl: …)), or null when it is

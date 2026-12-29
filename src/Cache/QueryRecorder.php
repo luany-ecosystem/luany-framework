@@ -18,10 +18,7 @@ use Luany\Database\QueryObserver;
  */
 final class QueryRecorder implements QueryObserver
 {
-    private bool $recording = false;
-
-    /** @var array<string, string> tag → version seen before the first read of it */
-    private array $versions = [];
+    private readonly Recording $recording;
 
     private bool $wrote = false;
 
@@ -33,12 +30,18 @@ final class QueryRecorder implements QueryObserver
     public function __construct(
         private readonly FilePageStore $store,
         private readonly ?\Closure $report = null,
-    ) {}
+    ) {
+        $this->recording = new Recording($store);
+    }
+
+    public function recording(): Recording
+    {
+        return $this->recording;
+    }
 
     public function start(): void
     {
-        $this->recording = true;
-        $this->versions = [];
+        $this->recording->start();
         $this->wrote = false;
     }
 
@@ -51,18 +54,18 @@ final class QueryRecorder implements QueryObserver
     /** Stop recording (the versions stay available until reset() or the next start()). */
     public function stop(): void
     {
-        $this->recording = false;
+        $this->recording->stop();
     }
 
     public function isRecording(): bool
     {
-        return $this->recording;
+        return $this->recording->isActive();
     }
 
     /** @return array<string, string> */
     public function versions(): array
     {
-        return $this->versions;
+        return $this->recording->versions();
     }
 
     /** Whether the recorded request wrote to the database. */
@@ -73,8 +76,7 @@ final class QueryRecorder implements QueryObserver
 
     public function reset(): void
     {
-        $this->recording = false;
-        $this->versions = [];
+        $this->recording->reset();
         $this->wrote = false;
         $this->last = null;
         $this->lastSql = null;
@@ -86,14 +88,7 @@ final class QueryRecorder implements QueryObserver
         $this->last = $deps;
         $this->lastSql = $sql;
 
-        if (!$this->recording || $deps->reads === []) {
-            return;
-        }
-
-        $new = array_values(array_filter($deps->reads, fn (string $tag): bool => !isset($this->versions[$tag])));
-        if ($new !== []) {
-            $this->versions += $this->store->versions($new); // never throws: a tag that cannot be read has the initial version
-        }
+        $this->recording->reading($deps->reads); // never throws: a tag that cannot be read has the initial version
     }
 
     public function queried(string $sql, array $bindings, Connection $connection): void
@@ -106,7 +101,7 @@ final class QueryRecorder implements QueryObserver
             return;
         }
 
-        if ($this->recording) {
+        if ($this->recording->isActive()) {
             $this->wrote = true;
         }
 

@@ -46,8 +46,9 @@ final class FilePageStore
             return $epoch;
         }
 
+        AtomicFile::makeRoot($this->directory);
         $epoch = self::token();
-        $this->write($file, $epoch);
+        AtomicFile::write($file, $epoch);
 
         // Another process may have created it first: keep whichever is on disk.
         $onDisk = @file_get_contents($file);
@@ -57,7 +58,7 @@ final class FilePageStore
     /** Forget every stored page at once. */
     public function newEpoch(): void
     {
-        $this->write($this->directory . '/epoch', self::token());
+        AtomicFile::write($this->directory . '/epoch', self::token());
         $this->memory = [];
     }
 
@@ -76,12 +77,20 @@ final class FilePageStore
         return $versions;
     }
 
-    /** @param array<int, string> $tags */
-    public function bump(array $tags): void
+    /**
+     * @param array<int, string> $tags
+     * @return array<string, string> tag → new version
+     */
+    public function bump(array $tags): array
     {
+        AtomicFile::makeRoot($this->directory);
+        $versions = [];
         foreach (array_unique($tags) as $tag) {
-            $this->write($this->tagFile($tag), self::token());
+            $versions[$tag] = self::token();
+            AtomicFile::write($this->tagFile($tag), $versions[$tag]);
         }
+
+        return $versions;
     }
 
     /**
@@ -115,7 +124,7 @@ final class FilePageStore
      */
     public function put(string $key, array $page): void
     {
-        $this->write($this->pageFile($key), serialize($page));
+        AtomicFile::write($this->pageFile($key), serialize($page));
         unset($this->memory[$key]);
 
         // About once in $pruneEvery writes (0: never), drop expired pages and keep the directory under its limit.
@@ -179,40 +188,6 @@ final class FilePageStore
     {
         $hash = sha1($key);
         return $this->directory . '/pages/' . substr($hash, 0, 2) . '/' . $hash;
-    }
-
-    private function write(string $file, string $content): void
-    {
-        $dir = dirname($file);
-        self::makeDirectory($dir);
-
-        $tmp = $file . '.' . bin2hex(random_bytes(6)) . '.tmp';
-        if (@file_put_contents($tmp, $content) === false || !@rename($tmp, $file)) {
-            @unlink($tmp);
-            throw new \RuntimeException("Page cache file could not be written: {$file}");
-        }
-    }
-
-    /**
-     * With the permissions and group of the directory above, whatever the
-     * umask: `luany migrate` run by the deploy user must not leave a directory
-     * the web server cannot write to.
-     */
-    private static function makeDirectory(string $dir): void
-    {
-        if (is_dir($dir)) {
-            return;
-        }
-        $parent = dirname($dir);
-        if ($parent !== $dir) {
-            self::makeDirectory($parent);
-        }
-        if (@mkdir($dir, 0775)) {
-            @chgrp($dir, (int) @filegroup($parent));
-            @chmod($dir, ((int) @fileperms($parent) & 07777) | 0700);
-        } elseif (!is_dir($dir)) {
-            throw new \RuntimeException("Page cache directory could not be created: {$dir}");
-        }
     }
 
     private static function token(): string
