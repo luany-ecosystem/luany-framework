@@ -12,8 +12,6 @@ use Luany\Framework\Contracts\ServiceProviderInterface;
 use Luany\Framework\Database\DatabaseServiceProvider;
 use Luany\Framework\Exceptions\Handler;
 use Luany\Framework\Http\Kernel;
-use Luany\Framework\Http\Middleware\CsrfMiddleware;
-use Luany\Framework\Http\Middleware\LiveReloadMiddleware;
 use Luany\Framework\Http\Worker;
 use Luany\Framework\Support\Env;
 use Psr\Container\ContainerInterface;
@@ -100,14 +98,15 @@ class Application implements ApplicationInterface, ContainerInterface
      * the providers, in order. A provider can replace anything bound before it.
      *
      * @param array<int, class-string<ServiceProviderInterface>|ServiceProviderInterface> $providers
-     * @param array<int, class-string|object> $middleware run on every request, in this order
+     * @param array<int, class-string|object>|null $middleware run on every request, in this order; null: the
+     *        list of $kernel, which is live reload and CSRF unless the class has its own
      * @param class-string<Handler> $handler error pages and reporting
      * @param class-string<Kernel>  $kernel  for an application that extends the Kernel
      */
     public static function create(
         string $basePath,
         array $providers = [],
-        array $middleware = [LiveReloadMiddleware::class, CsrfMiddleware::class],
+        ?array $middleware = null,
         string $handler = Handler::class,
         string $kernel = Kernel::class,
     ): self {
@@ -116,7 +115,14 @@ class Application implements ApplicationInterface, ContainerInterface
         Env::load($basePath);
         Env::required(['APP_ENV', 'APP_URL']);
 
-        $app->singleton(Kernel::class, static fn (self $app): object => new $kernel($app, $middleware));
+        $app->singleton(Kernel::class, static function (self $app) use ($kernel, $middleware): Kernel {
+            $instance = new $kernel($app);
+            if ($middleware !== null) {
+                $instance->useMiddleware($middleware);
+            }
+
+            return $instance;
+        });
         $app->singleton(Handler::class, static fn (self $app): object => $app->build($handler, ['debug' => (bool) Env::get('APP_DEBUG', false)]));
 
         if (class_exists(\Luany\Database\Connection::class)) {

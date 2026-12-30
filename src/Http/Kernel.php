@@ -18,6 +18,8 @@ use Luany\Framework\Cache\FileStore;
 use Luany\Framework\Cache\PageCache;
 use Luany\Framework\Cache\Store;
 use Luany\Framework\Cache\QueryRecorder;
+use Luany\Framework\Http\Middleware\CsrfMiddleware;
+use Luany\Framework\Http\Middleware\LiveReloadMiddleware;
 use Luany\Framework\Http\Middleware\LocaleMiddleware;
 use Luany\Framework\Container\MissingModelException;
 use Luany\Framework\Contracts\KernelInterface;
@@ -102,7 +104,7 @@ class Kernel implements KernelInterface
      *
      * @var array<int, class-string|object>
      */
-    protected array $middleware = [];
+    protected array $middleware = [LiveReloadMiddleware::class, CsrfMiddleware::class];
 
     /**
      * Routes file path.
@@ -144,10 +146,16 @@ class Kernel implements KernelInterface
     private const PSR15_MIDDLEWARE = 'Psr\\Http\\Server\\MiddlewareInterface';
     private const PSR15_ADAPTER    = 'Luany\\Core\\Psr\\Psr15Middleware';
 
-    /** @param array<int, class-string|object>|null $middleware replaces $this->middleware */
-    public function __construct(private Application $app, ?array $middleware = null)
+    public function __construct(private Application $app) {}
+
+    /**
+     * Replace the global middleware. Call it before the first request.
+     *
+     * @param array<int, class-string|object> $middleware
+     */
+    public function useMiddleware(array $middleware): void
     {
-        $this->middleware = $middleware ?? $this->middleware;
+        $this->middleware = $middleware;
     }
 
     // ── KernelInterface ───────────────────────────────────────────────────────
@@ -650,7 +658,21 @@ class Kernel implements KernelInterface
                 );
             }
 
-            $resolved[] = $instance;
+            // What a middleware throws becomes a response right there, so the ones
+            // before it still add their headers (CORS, security) to the error.
+            $resolved[] = new class ($instance, $this->handleException(...)) implements MiddlewareInterface {
+                /** @param \Closure(\Throwable, Request): Response $toResponse */
+                public function __construct(private MiddlewareInterface $middleware, private \Closure $toResponse) {}
+
+                public function handle(Request $request, callable $next): Response
+                {
+                    try {
+                        return $this->middleware->handle($request, $next);
+                    } catch (\Throwable $e) {
+                        return ($this->toResponse)($e, $request);
+                    }
+                }
+            };
         }
 
         return $resolved;

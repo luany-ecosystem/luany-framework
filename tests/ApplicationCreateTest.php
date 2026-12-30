@@ -146,6 +146,31 @@ class ApplicationCreateTest extends TestCase
         $this->assertSame('mine', $kernel->handle(new Request('GET', '/missing'))->getBody());
     }
 
+    public function test_the_middleware_of_a_kernel_of_the_application_run(): void
+    {
+        Route::post('/form', fn () => 'saved');
+        $post = new Request('POST', '/form');
+
+        $own = $this->kernel(['kernel' => CreateTestKernelWithMiddleware::class])->handle($post);
+        $this->assertSame([401, 'log in'], [$own->getStatusCode(), $own->getBody()]);
+
+        // Without a list of its own, or with a constructor of its own, forms stay protected.
+        $this->assertSame(419, $this->kernel(['kernel' => CreateTestKernel::class])->handle($post)->getStatusCode());
+        $this->assertSame(419, $this->kernel(['kernel' => CreateTestKernelWithConstructor::class])->handle($post)->getStatusCode());
+
+        $this->assertSame('saved', $this->kernel(['kernel' => CreateTestKernelWithMiddleware::class, 'middleware' => []])->handle($post)->getBody());
+    }
+
+    public function test_the_error_of_a_middleware_keeps_the_headers_of_those_before_it(): void
+    {
+        $kernel = $this->kernel(['middleware' => [new CreateTestHeaders(), CsrfMiddleware::class]]);
+
+        $response = $kernel->handle(new Request('POST', '/form'));
+
+        $this->assertSame(419, $response->getStatusCode());
+        $this->assertSame('DENY', $response->getHeaders()['X-Frame-Options'] ?? null);
+    }
+
     public function test_run_answers_the_request_of_php(): void
     {
         $app = Application::create($this->base);
@@ -193,3 +218,32 @@ class CreateTestHandler extends Handler
 }
 
 class CreateTestKernel extends Kernel {}
+
+class CreateTestKernelWithConstructor extends Kernel
+{
+    public function __construct(Application $app)
+    {
+        parent::__construct($app);
+    }
+}
+
+class CreateTestLogin implements MiddlewareInterface
+{
+    public function handle(Request $request, callable $next): Response
+    {
+        return Response::make('log in', 401);
+    }
+}
+
+class CreateTestKernelWithMiddleware extends Kernel
+{
+    protected array $middleware = [CreateTestLogin::class];
+}
+
+class CreateTestHeaders implements MiddlewareInterface
+{
+    public function handle(Request $request, callable $next): Response
+    {
+        return $next($request)->header('X-Frame-Options', 'DENY');
+    }
+}

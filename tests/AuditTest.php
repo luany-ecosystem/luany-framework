@@ -262,6 +262,7 @@ class AuditTest extends TestCase
             Route::reset();
             $app    = new Application($base);
             $kernel = new Kernel($app);
+            $kernel->useMiddleware([]);
             $kernel->boot();
             config(['app.name' => 'Tenant A']);
             date_default_timezone_set('Africa/Luanda');
