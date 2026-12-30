@@ -23,6 +23,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - **An expired form answers 419**, not 403, and it and an invalid signed link (403) go through the error pages: `CsrfMiddleware` and `ValidateSignature` throw an `HttpException` where they used to answer with a line of text. JSON clients get the same body as before.
+- The default services are registered by one class per service in `Luany\Framework\Providers`, and `Http\Kernel` only runs the request. Their names, settings and order are the same. A Kernel of your own can no longer call `registerDefault()` or `isDebug()`: bind services in a provider.
 - `Handler` is no longer abstract: without a handler of its own, an application uses it. An error is logged as `DomainException: …`, without "Unhandled".
 - `format_date()` in Portuguese uses the intl extension, like every language other than English. Without it, dates are in English.
 
