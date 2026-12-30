@@ -85,7 +85,7 @@ class TestCaseTest extends TestCase
     {
         $this->migrate();
         $this->post('/notes', ['title' => 'a'])->assertRedirect('/notes');
-        $this->withoutCsrfToken()->post('/notes', ['title' => 'b'])->assertForbidden();
+        $this->withoutCsrfToken()->post('/notes', ['title' => 'b'])->assertStatus(419);
         $this->assertDatabaseCount('notes', 1);
     }
 

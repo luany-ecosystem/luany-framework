@@ -5,8 +5,8 @@ namespace Luany\Framework\Http\Middleware;
 use Luany\Core\Http\Request;
 use Luany\Core\Http\Response;
 use Luany\Core\Middleware\MiddlewareInterface;
+use Luany\Framework\Exceptions\HttpException;
 use Luany\Framework\Security\SignedUrl;
-use Luany\Framework\Support\ErrorText;
 
 /**
  * Rejects URLs without a valid signature (403) and sends
@@ -26,12 +26,10 @@ class ValidateSignature implements MiddlewareInterface
             throw new \RuntimeException('Container entry [url.signer] must be a ' . SignedUrl::class . ' instance.');
         }
 
-        $response = $signer->hasValidSignature($request)
-            ? $next($request)
-            : ($request->expectsJson()
-                ? Response::json(['message' => 'Invalid or expired link.'], 403)
-                : Response::make(ErrorText::translate('Invalid or expired link.'), 403));
+        if (!$signer->hasValidSignature($request)) {
+            throw new HttpException(403, 'Invalid or expired link.', headers: ['Referrer-Policy' => 'no-referrer']);
+        }
 
-        return $response->header('Referrer-Policy', 'no-referrer');
+        return $next($request)->header('Referrer-Policy', 'no-referrer');
     }
 }

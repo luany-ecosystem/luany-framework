@@ -9,6 +9,13 @@ use Luany\Framework\Container\NotFoundException;
 use Luany\Framework\Contracts\ApplicationInterface;
 use Luany\Framework\Contracts\ResetsAfterRequest;
 use Luany\Framework\Contracts\ServiceProviderInterface;
+use Luany\Framework\Database\DatabaseServiceProvider;
+use Luany\Framework\Exceptions\Handler;
+use Luany\Framework\Http\Kernel;
+use Luany\Framework\Http\Middleware\CsrfMiddleware;
+use Luany\Framework\Http\Middleware\LiveReloadMiddleware;
+use Luany\Framework\Http\Worker;
+use Luany\Framework\Support\Env;
 use Psr\Container\ContainerInterface;
 
 /**
@@ -79,6 +86,72 @@ class Application implements ApplicationInterface, ContainerInterface
 
     /** Global application instance */
     protected static ?self $instance = null;
+
+    /**
+     * The application of a project, for its bootstrap/app.php:
+     *
+     *   return Application::create(
+     *       basePath:   dirname(__DIR__),
+     *       providers:  [AppServiceProvider::class],
+     *       middleware: [LiveReloadMiddleware::class, CsrfMiddleware::class],
+     *   );
+     *
+     * Loads .env, registers the database (when luany/database is installed) and
+     * the providers, in order. A provider can replace anything bound before it.
+     *
+     * @param array<int, class-string<ServiceProviderInterface>|ServiceProviderInterface> $providers
+     * @param array<int, class-string|object> $middleware run on every request, in this order
+     * @param class-string<Handler> $handler error pages and reporting
+     * @param class-string<Kernel>  $kernel  for an application that extends the Kernel
+     */
+    public static function create(
+        string $basePath,
+        array $providers = [],
+        array $middleware = [LiveReloadMiddleware::class, CsrfMiddleware::class],
+        string $handler = Handler::class,
+        string $kernel = Kernel::class,
+    ): self {
+        $app = new self($basePath);
+
+        Env::load($basePath);
+        Env::required(['APP_ENV', 'APP_URL']);
+
+        $app->singleton(Kernel::class, static fn (self $app): object => new $kernel($app, $middleware));
+        $app->singleton(Handler::class, static fn (self $app): object => $app->build($handler, ['debug' => (bool) Env::get('APP_DEBUG', false)]));
+
+        if (class_exists(\Luany\Database\Connection::class)) {
+            $app->register(new DatabaseServiceProvider());
+        }
+        foreach ($providers as $provider) {
+            $app->register(is_string($provider) ? new $provider() : $provider);
+        }
+
+        return $app;
+    }
+
+    /**
+     * Answer the current request; as a FrankenPHP worker, every request until
+     * the worker stops. For public/index.php.
+     */
+    public function run(): void
+    {
+        if (Worker::active()) {
+            Worker::run($this);
+            return;
+        }
+
+        $kernel = $this->make(Kernel::class);
+        if (!$kernel instanceof Kernel) {
+            throw new \RuntimeException('The container entry [' . Kernel::class . '] must be a Kernel.');
+        }
+        $kernel->boot();
+
+        $request  = \Luany\Core\Http\Request::fromGlobals();
+        $response = $kernel->handle($request);
+        $response->send();
+
+        $kernel->terminate($request, $response);
+    }
 
     public function __construct(string $basePath)
     {

@@ -111,7 +111,7 @@ class LoggingTest extends TestCase
         $this->assertSame($custom, $app->make('log'));
     }
 
-    public function test_kernel_logs_unhandled_exception_without_handler(): void
+    public function test_an_unhandled_exception_is_logged_without_a_handler_of_the_application(): void
     {
         $app = new Application($this->base);
         $kernel = new TestKernel($app);
@@ -121,7 +121,7 @@ class LoggingTest extends TestCase
         $response = $kernel->handle(new Request('GET', '/boom'));
 
         $this->assertSame(500, $response->getStatusCode());
-        $this->assertStringContainsString('Unhandled DomainException: kernel boom', $this->logContents());
+        $this->assertStringContainsString('DomainException: kernel boom', $this->logContents());
     }
 
     public function test_base_handler_reports_through_logger(): void

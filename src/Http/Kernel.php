@@ -144,7 +144,11 @@ class Kernel implements KernelInterface
     private const PSR15_MIDDLEWARE = 'Psr\\Http\\Server\\MiddlewareInterface';
     private const PSR15_ADAPTER    = 'Luany\\Core\\Psr\\Psr15Middleware';
 
-    public function __construct(private Application $app) {}
+    /** @param array<int, class-string|object>|null $middleware replaces $this->middleware */
+    public function __construct(private Application $app, ?array $middleware = null)
+    {
+        $this->middleware = $middleware ?? $this->middleware;
+    }
 
     // ── KernelInterface ───────────────────────────────────────────────────────
 

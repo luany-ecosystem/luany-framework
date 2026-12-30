@@ -8,13 +8,8 @@ use Luany\Framework\Application;
 /**
  * Worker mode: boot once, serve many requests (FrankenPHP).
  *
- * The skeleton's public/index.php calls Worker::run() when it runs as a
- * FrankenPHP worker and keeps the classic path otherwise:
- *
- *   if (Worker::active()) {
- *       Worker::run($app);
- *       return;
- *   }
+ * Application::run(), in public/index.php, calls Worker::run() when it runs
+ * as a FrankenPHP worker, and answers one request otherwise.
  *
  * Each request: handle → send → terminate → reset. Kernel::reset() forgets
  * the request's state (logged-in user, session, locale, template stacks,

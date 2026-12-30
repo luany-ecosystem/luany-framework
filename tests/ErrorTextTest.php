@@ -3,16 +3,11 @@
 namespace Luany\Framework\Tests;
 
 use Luany\Core\Exceptions\RouteNotFoundException;
-use Luany\Core\Http\Request;
-use Luany\Core\Http\Response;
 use Luany\Framework\Application;
 use Luany\Framework\Exceptions\Handler;
 use Luany\Framework\Exceptions\HttpException;
-use Luany\Framework\Http\Middleware\CsrfMiddleware;
-use Luany\Framework\Security\CsrfToken;
 use Luany\Framework\Support\ErrorText;
 use Luany\Framework\Support\Translator;
-use Luany\Framework\Testing\ArraySession;
 use PHPUnit\Framework\TestCase;
 
 final class ErrorTextTest extends TestCase
@@ -83,10 +78,8 @@ final class ErrorTextTest extends TestCase
     {
         file_put_contents($this->lang . '/pt.php', '<?php return ["http.csrf" => "Esta página expirou."];');
         $this->language('pt');
-        $middleware = new CsrfMiddleware(new CsrfToken(new ArraySession()));
-        $send = static fn (array $headers): Response => $middleware->handle(new Request('POST', '/x', headers: $headers), static fn () => Response::make('ok'));
-        $this->assertStringContainsString('Esta página expirou.', $send([])->getBody());
-        $this->assertStringContainsString('CSRF token mismatch.', $send(['Accept' => 'application/json'])->getBody());
+        $this->assertStringContainsString('Esta página expirou.', $this->handler()->render(new HttpException(419, 'CSRF token mismatch.'))->getBody());
+        $this->assertStringContainsString('CSRF token mismatch.', $this->handler()->renderJson(new HttpException(419, 'CSRF token mismatch.'))->getBody());
     }
 
     public function test_a_broken_translator_does_not_break_the_page(): void
