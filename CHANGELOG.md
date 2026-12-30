@@ -6,6 +6,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.0.0] — Unreleased
+
+### Removed
+- **Portuguese in the framework.** Projects in Portuguese stay on 1.x, which `luany/pt` requires.
+  - Rule names such as `obrigatorio` and `texto` (`Validator::PORTUGUESE_RULES`): they are now unknown rules and throw, never pass in silence.
+  - The Portuguese translations of the validation messages and error pages. Any language is added in `lang/{locale}.php` with the `validation.*` and `http.*` keys.
+  - The template syntax setting: `app.syntax`, `LUANY_SYNTAX` and `Kernel::templateSyntax()`.
+
+### Changed
+- `format_date()` in Portuguese uses the intl extension, like every language other than English. Without it, dates are in English.
+
 ## [1.23.0] — 2026-12-30
 
 ### Added

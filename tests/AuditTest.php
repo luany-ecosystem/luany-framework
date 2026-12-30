@@ -57,7 +57,7 @@ class AuditTest extends TestCase
         $this->assertTrue($passes('31/12/2024'));
         $this->assertFalse($passes('31/02/2024'));
         $this->assertFalse($passes('1/2/2024'));
-        $this->assertTrue(Validator::make(['d' => '10:30'], ['d' => 'formato_data:H:i'])->passes());
+        $this->assertTrue(Validator::make(['d' => '10:30'], ['d' => 'date_format:H:i'])->passes());
     }
 
     public function test_a_client_cannot_redefine_today(): void

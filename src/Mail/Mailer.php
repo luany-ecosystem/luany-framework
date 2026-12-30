@@ -7,14 +7,13 @@ use Luany\Framework\Mail\Transport\Transport;
 /**
  * Sends emails written as LTE views.
  *
- *   app('mailer')->to($email, $nome)
- *       ->subject('Bem-vindo')
- *       ->send('emails.bem-vindo', ['nome' => $nome, 'url' => $url]);
+ *   app('mailer')->to($email, $name)
+ *       ->subject('Welcome')
+ *       ->send('emails.welcome', ['name' => $name, 'url' => $url]);
  *
- * views/emails/bem-vindo.lte is the HTML body; views/emails/bem-vindo_text.lte,
+ * views/emails/welcome.lte is the HTML body; views/emails/welcome_text.lte,
  * when it exists, is the plain-text body (otherwise the text is taken from
- * the HTML). Variables are escaped by LTE as in any view; English or
- * Portuguese directives both work.
+ * the HTML). Variables are escaped by LTE as in any view.
  *
  * Transports: log (default — nothing to configure), smtp, array (tests).
  */

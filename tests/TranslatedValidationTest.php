@@ -24,7 +24,7 @@ class TranslatedValidationTest extends TestCase
 
     private function translator(string $locale): Translator
     {
-        return new Translator($this->lang, $locale, 'en', ['en', 'pt', 'pt_AO', 'pt_BR'], [dirname(__DIR__) . '/resources/lang']);
+        return new Translator($this->lang, $locale, 'en', ['en', 'pt', 'pt_AO', 'pt_BR']);
     }
 
     private function useTranslator(Translator $t): void
@@ -46,14 +46,19 @@ class TranslatedValidationTest extends TestCase
         $this->assertSame('nada', $t->get('nada'));
     }
 
-    public function test_validation_messages_in_portuguese(): void
+    public function test_validation_messages_follow_the_locale(): void
     {
+        file_put_contents($this->lang . '/pt.php', "<?php return [
+            'validation.required' => 'O campo :field é obrigatório.',
+            'validation.between.numeric' => 'O campo :field tem de estar entre :min e :max.',
+            'validation.max.string' => 'O campo :field não pode ter mais de :max caracteres.',
+        ];");
         $this->useTranslator($this->translator('pt_AO'));
 
         $v = Validator::make(['nome' => '', 'idade' => '15', 'bio' => str_repeat('x', 10)], [
-            'nome'  => 'obrigatorio',
-            'idade' => 'inteiro|entre:18,99',
-            'bio'   => 'texto|max:5',
+            'nome'  => 'required',
+            'idade' => 'integer|between:18,99',
+            'bio'   => 'string|max:5',
         ]);
 
         $this->assertSame([
@@ -63,14 +68,16 @@ class TranslatedValidationTest extends TestCase
         ], $v->errors());
     }
 
-    public function test_app_files_override_the_framework_and_pt_br_differs(): void
+    public function test_app_files_override_default_tables(): void
     {
+        $package = $this->lang . '/package';
+        mkdir($package);
+        file_put_contents($package . '/pt.php', "<?php return ['validation.required' => 'Falta :field.', 'validation.file' => 'Envie um ficheiro em :field.'];");
         file_put_contents($this->lang . '/pt.php', "<?php return ['validation.required' => 'Preencha :field.'];");
-        $this->useTranslator($this->translator('pt'));
-        $this->assertSame(['Preencha nome.'], Validator::make([], ['nome' => 'required'])->errors()['nome']);
+        $this->useTranslator(new Translator($this->lang, 'pt', 'en', ['en', 'pt'], [$package]));
 
-        $this->useTranslator($this->translator('pt_BR'));
-        $this->assertSame(['O campo doc tem de ser um arquivo.'], Validator::make(['doc' => 'x'], ['doc' => 'file'])->errors()['doc']);
+        $this->assertSame(['Preencha nome.'], Validator::make([], ['nome' => 'required'])->errors()['nome']);
+        $this->assertSame(['Envie um ficheiro em doc.'], Validator::make(['doc' => 'x'], ['doc' => 'file'])->errors()['doc']);
     }
 
     public function test_english_without_a_translation(): void
@@ -80,31 +87,6 @@ class TranslatedValidationTest extends TestCase
 
         Validator::setTranslator(null);
         $this->assertSame(['The fim field must be a date after 2030-01-01.'], Validator::make(['fim' => '2020-01-01'], ['fim' => 'after:2030-01-01'])->errors()['fim']);
-    }
-
-    public function test_every_english_message_has_a_portuguese_line(): void
-    {
-        $pt = require dirname(__DIR__) . '/resources/lang/pt.php';
-        preg_match_all("/\\\$this->msg\\(\\s*['\"]([a-z_.]+)(\\{\\\$kind\\})?/", (string) file_get_contents(dirname(__DIR__) . '/src/Validation/Validator.php'), $m, PREG_SET_ORDER);
-        $keys = [];
-        foreach ($m as $match) {
-            if (!empty($match[2])) {
-                foreach (['numeric', 'string', 'array', 'file'] as $kind) {
-                    $keys[] = 'validation.' . $match[1] . $kind;
-                }
-            } else {
-                $keys[] = 'validation.' . $match[1];
-            }
-        }
-        foreach (['after', 'before', 'after_or_equal', 'before_or_equal'] as $op) {
-            $keys[] = 'validation.' . $op;
-        }
-        foreach (array_unique($keys) as $key) {
-            if ($key === 'validation.' . '$operator' || str_contains($key, '$')) {
-                continue;
-            }
-            $this->assertArrayHasKey($key, $pt, $key);
-        }
     }
 
     public function test_locale_names_cannot_escape_the_lang_directory(): void

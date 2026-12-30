@@ -6,9 +6,8 @@ use Luany\Framework\Application;
 
 /**
  * The framework's own error texts in the language of the visitor: 'Not
- * Found' → __('http.404'), when there is such a translation. The framework
- * ships them in Portuguese; lang/{locale}.php may change them, in any
- * language. Any other text, such as abort(404, 'Sold out'), is not touched.
+ * Found' → __('http.404'), when lang/{locale}.php has such a translation.
+ * Any other text, such as abort(404, 'Sold out'), is not touched.
  *
  * Only for what a person reads: JSON keeps the English text, which clients
  * may compare.

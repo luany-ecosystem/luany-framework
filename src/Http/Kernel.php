@@ -909,13 +909,11 @@ class Kernel implements KernelInterface
     private function registerLte(): void
     {
         $this->registerDefault('view', Engine::class, function () {
-            $engine = new Engine(
+            return new Engine(
                 viewsPath:  $this->app->viewsPath(),
                 cachePath:  $this->app->cachePath('views'),
                 autoReload: (bool) env('APP_DEBUG', false),
             );
-
-            return $engine->setSyntax($this->templateSyntax());
         });
 
         $this->configureLteRuntime();
@@ -931,23 +929,6 @@ class Kernel implements KernelInterface
      * Whether the application runs in debug mode: config('app.debug'),
      * falling back to APP_DEBUG.
      */
-    /**
-     * Template syntax for LTE: config('app.syntax'), falling back to
-     * LUANY_SYNTAX, then "en". "pt" adds the Portuguese directive aliases.
-     */
-    protected function templateSyntax(): string
-    {
-        try {
-            $config = $this->app->make('config');
-            if ($config instanceof Config && $config->has('app.syntax')) {
-                return (string) $config->get('app.syntax');
-            }
-        } catch (\Throwable) {
-        }
-
-        return (string) env('LUANY_SYNTAX', 'en');
-    }
-
     protected function isDebug(): bool
     {
         try {
@@ -1428,9 +1409,7 @@ class Kernel implements KernelInterface
         $this->registerDefault('translator', Translator::class, function (Application $app) {
             [$locale, $fallback, $supported] = $this->localeSettings($app);
 
-            // The framework's own tables (validation messages in pt, pt_BR) sit
-            // under the app's lang/ files, which override them.
-            return new Translator($app->langPath(), $locale, $fallback, $supported, [dirname(__DIR__, 2) . '/resources/lang']);
+            return new Translator($app->langPath(), $locale, $fallback, $supported);
         });
 
         // Validation messages follow the app's locale (validation.* keys).
