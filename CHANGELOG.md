@@ -6,6 +6,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- The error texts of the framework (404, 403, 405, 500, expired form, invalid link…) follow the language of the visitor. Portuguese comes with the framework; any language can be added or changed with the `http.*` keys in `lang/{locale}.php`. English pages, the texts given to `abort()` and JSON responses do not change.
+
 ## [1.22.0] — 2026-12-29
 
 ### Added

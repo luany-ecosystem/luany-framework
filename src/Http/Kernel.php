@@ -28,6 +28,7 @@ use Luany\Framework\Exceptions\ValidationException;
 use Luany\Framework\Security\CsrfToken;
 use Luany\Framework\Session\FileSession;
 use Luany\Framework\Log\FileLogger;
+use Luany\Framework\Support\ErrorText;
 use Luany\Framework\Support\AfterResponse;
 use Luany\Framework\Support\Config;
 use Luany\Framework\Support\Translator;
@@ -352,7 +353,7 @@ class Kernel implements KernelInterface
 
         return $wantsJson
             ? Response::json(['message' => 'Server Error'], 500)
-            : Response::serverError();
+            : Response::serverError('<h1>500 — ' . htmlspecialchars(ErrorText::translate('Server Error'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</h1>');
     }
 
     /**
@@ -404,7 +405,7 @@ class Kernel implements KernelInterface
         }
 
         return Response::make(
-            htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+            htmlspecialchars(ErrorText::translate($message), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
             $status,
             ['Content-Type' => 'text/html; charset=UTF-8'] + $headers
         );

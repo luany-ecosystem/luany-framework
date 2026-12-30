@@ -5,6 +5,7 @@ namespace Luany\Framework\Exceptions;
 use Luany\Core\Exceptions\MethodNotAllowedException;
 use Luany\Core\Exceptions\RouteNotFoundException;
 use Luany\Core\Http\Response;
+use Luany\Framework\Support\ErrorText;
 
 /**
  * Handler
@@ -110,7 +111,7 @@ abstract class Handler
         if ($status >= 500) {
             $response = $this->debug
                 ? Response::make($this->debugPage($e), $status)
-                : Response::serverError();
+                : Response::serverError('<h1>500 — ' . self::escape(ErrorText::translate('Server Error')) . '</h1>');
 
             return $response->status($status)->withHeaders($headers);
         }
@@ -198,8 +199,13 @@ abstract class Handler
         return sprintf(
             '<h1>%d — %s</h1>',
             $status,
-            htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+            self::escape(ErrorText::translate($message))
         );
+    }
+
+    private static function escape(string $text): string
+    {
+        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     /**

@@ -1,6 +1,6 @@
 <?php
 
-// Validation messages in Portuguese (luany/framework). Override any key in
+// Validation messages and error pages in Portuguese (luany/framework). Override any key in
 // the app's lang/pt.php (or lang/pt_AO.php, lang/pt_PT.php…).
 return [
     'validation.invalid'         => 'O campo :field é inválido.',
@@ -42,4 +42,17 @@ return [
     'validation.file'            => 'O campo :field tem de ser um ficheiro.',
     'validation.image'           => 'O campo :field tem de ser uma imagem.',
     'validation.mimes'           => 'O campo :field tem de ser um ficheiro do tipo: :values.',
+
+    'http.400'    => 'O pedido não é válido',
+    'http.401'    => 'É preciso iniciar sessão',
+    'http.403'    => 'Não tem acesso a esta página',
+    'http.404'    => 'Página não encontrada',
+    'http.405'    => 'Este endereço não aceita este tipo de pedido',
+    'http.422'    => 'Os dados enviados não são válidos',
+    'http.429'    => 'Demasiados pedidos. Tente novamente daqui a pouco',
+    'http.500'    => 'Erro no servidor',
+    'http.error'  => 'Não foi possível concluir o pedido',
+    'http.csrf'   => 'Esta página expirou. Volte atrás, atualize-a e tente novamente.',
+    'http.link'   => 'Este link não é válido ou já expirou.',
+    'http.action' => 'Não tem permissão para fazer isto.',
 ];

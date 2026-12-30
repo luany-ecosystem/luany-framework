@@ -6,6 +6,7 @@ use Luany\Core\Http\Request;
 use Luany\Core\Http\Response;
 use Luany\Core\Middleware\MiddlewareInterface;
 use Luany\Framework\Security\CsrfToken;
+use Luany\Framework\Support\ErrorText;
 
 /**
  * CsrfMiddleware
@@ -65,7 +66,7 @@ class CsrfMiddleware implements MiddlewareInterface
         if ($this->shouldVerify($request) && !$this->tokensMatch($request) && !$this->isApiRequest($request)) {
             return $request->expectsJson()
                 ? Response::json(['message' => 'CSRF token mismatch.'], $this->failureStatus)
-                : Response::make('CSRF token mismatch.', $this->failureStatus);
+                : Response::make(ErrorText::translate('CSRF token mismatch.'), $this->failureStatus);
         }
 
         return $next($request);
