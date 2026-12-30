@@ -126,6 +126,12 @@ class ValidatorRulesTest extends TestCase
         Validator::make([], ['age' => 'sometimes|intger']);
     }
 
+    public function test_portuguese_rule_names_are_unknown(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        Validator::make(['x' => ''], ['x' => 'obrigatorio'])->passes();
+    }
+
     public function test_unknown_rule_in_array_syntax_throws(): void
     {
         $this->expectException(\InvalidArgumentException::class);

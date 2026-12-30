@@ -21,8 +21,8 @@ namespace Luany\Framework\Support;
  *
  * Regional locales fall back to their language, then to the fallback
  * locale: pt_AO → pt → en. Only what differs goes in lang/pt_AO.php.
- * Packages may ship default tables (the framework ships validation
- * messages in pt and pt_BR); the application's files override them.
+ * A package may add directories with default tables ($defaultPaths); the
+ * application's files override them.
  */
 class Translator implements \Luany\Framework\Contracts\ResetsAfterRequest
 {

@@ -30,9 +30,9 @@ class MailerTest extends TestCase
         exec('rm -rf ' . escapeshellarg($this->dir));
     }
 
-    private function mailer(string $syntax = 'en', ?Address $from = null): Mailer
+    private function mailer(?Address $from = null): Mailer
     {
-        $engine = (new Engine($this->dir . '/views', $this->dir . '/cache'))->setSyntax($syntax);
+        $engine = new Engine($this->dir . '/views', $this->dir . '/cache');
 
         return new Mailer(
             $this->transport,
@@ -67,12 +67,12 @@ class MailerTest extends TestCase
         $this->assertStringNotContainsString('<h1>', $m->text, 'template tags removed; data stays literal in plain text');
     }
 
-    public function test_text_view_wins_and_portuguese_directives_work(): void
+    public function test_text_view_wins(): void
     {
-        file_put_contents($this->dir . '/views/emails/boas-vindas.lte', "@se(\$nome)<p>Olá {{ \$nome }}</p>@fimse");
+        file_put_contents($this->dir . '/views/emails/boas-vindas.lte', "@if(\$nome)<p>Olá {{ \$nome }}</p>@endif");
         file_put_contents($this->dir . '/views/emails/boas-vindas_text.lte', "Olá {{ \$nome }} — {{ \$assunto }}");
 
-        $this->mailer('pt')->to('ana@example.com')->subject('Bem-vinda')->send('emails.boas-vindas', ['nome' => 'Ana']);
+        $this->mailer()->to('ana@example.com')->subject('Bem-vinda')->send('emails.boas-vindas', ['nome' => 'Ana']);
 
         $this->assertSame('<p>Olá Ana</p>', trim($this->last()->html));
         $this->assertSame('Olá Ana — Bem-vinda', trim($this->last()->text));

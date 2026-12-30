@@ -36,7 +36,7 @@ final class ErrorTextTest extends TestCase
 
     private function language(string $locale): void
     {
-        $this->app->instance('translator', new Translator($this->lang, $locale, 'en', [$locale, 'en'], [dirname(__DIR__) . '/resources/lang']));
+        $this->app->instance('translator', new Translator($this->lang, $locale, 'en', [$locale, 'en']));
     }
 
     private function handler(): Handler
@@ -44,15 +44,8 @@ final class ErrorTextTest extends TestCase
         return new class extends Handler {};
     }
 
-    public function test_the_portuguese_table_has_every_text(): void
+    public function test_every_default_text_has_a_key(): void
     {
-        $table = require dirname(__DIR__) . '/resources/lang/pt.php';
-        foreach (ErrorText::KEYS as $key) {
-            $this->assertArrayHasKey($key, $table);
-        }
-        $keys = array_filter(array_keys($table), static fn (string $key): bool => str_starts_with($key, 'http.'));
-        $this->assertSame([], array_diff($keys, ErrorText::KEYS), 'none that nothing uses');
-        // The default text of every status is one of them.
         foreach ([400, 401, 403, 404, 405, 418, 422, 429, 500] as $status) {
             $this->assertArrayHasKey((new HttpException($status))->getMessage(), ErrorText::KEYS);
         }
@@ -67,6 +60,7 @@ final class ErrorTextTest extends TestCase
         $this->assertSame('<h1>404 — Not Found</h1>', $page(new RouteNotFoundException('GET', '/x')));
         $this->assertSame('<h1>500 — Server Error</h1>', $page(new \RuntimeException('secret')));
 
+        file_put_contents($this->lang . '/pt.php', '<?php return ["http.404" => "Página não encontrada", "http.action" => "Não tem permissão para fazer isto.", "http.500" => "Erro no servidor"];');
         $this->language('pt_AO');
         $this->assertSame('<h1>404 — Página não encontrada</h1>', $page(new RouteNotFoundException('GET', '/x')));
         $this->assertSame('<h1>403 — Não tem permissão para fazer isto.</h1>', $page(new HttpException(403, 'This action is not allowed.')));
@@ -87,6 +81,7 @@ final class ErrorTextTest extends TestCase
 
     public function test_an_expired_form(): void
     {
+        file_put_contents($this->lang . '/pt.php', '<?php return ["http.csrf" => "Esta página expirou."];');
         $this->language('pt');
         $middleware = new CsrfMiddleware(new CsrfToken(new ArraySession()));
         $send = static fn (array $headers): Response => $middleware->handle(new Request('POST', '/x', headers: $headers), static fn () => Response::make('ok'));
