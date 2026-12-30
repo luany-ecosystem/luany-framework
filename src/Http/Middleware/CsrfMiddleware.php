@@ -5,8 +5,8 @@ namespace Luany\Framework\Http\Middleware;
 use Luany\Core\Http\Request;
 use Luany\Core\Http\Response;
 use Luany\Core\Middleware\MiddlewareInterface;
+use Luany\Framework\Exceptions\HttpException;
 use Luany\Framework\Security\CsrfToken;
-use Luany\Framework\Support\ErrorText;
 
 /**
  * CsrfMiddleware
@@ -20,29 +20,16 @@ use Luany\Framework\Support\ErrorText;
  *   2. legacy form field 'csrf_token' (CsrfToken::LEGACY_FIELD)
  *   3. header 'X-CSRF-TOKEN'          (CsrfToken::HEADER)
  * and compared with the session token ('_csrf_token') using hash_equals().
- * Non-string input (e.g. _token[]=x) is treated as missing → 403, never 500.
+ * Non-string input (e.g. _token[]=x) is treated as missing → 419, never 500.
  *
  * Register it globally (it is resolved through the container, so the
- * CsrfToken dependency is injected; with no container it falls back to app('csrf')):
- *   protected array $middleware = [
- *       \Luany\Framework\Http\Middleware\CsrfMiddleware::class,
- *   ];
+ * CsrfToken dependency is injected; with no container it falls back to app('csrf')).
+ * In bootstrap/app.php:
+ *   middleware: [CsrfMiddleware::class]
+ *   middleware: [new CsrfMiddleware(except: ['/webhooks/*'])]   // addresses without a token
  *
- * Applications can extend this to customize:
- *   - $except: URI patterns to exclude from CSRF checks (e.g. API webhooks)
- *   - tokenFromRequest(): how the token is extracted from the request
- *
- * Usage:
- *   // In your application kernel:
- *   protected array $middleware = [
- *       \App\Http\Middleware\VerifyCsrfToken::class,
- *   ];
- *
- *   // App\Http\Middleware\VerifyCsrfToken:
- *   class VerifyCsrfToken extends CsrfMiddleware
- *   {
- *       protected array $except = ['/api/webhook'];
- *   }
+ * A request without a valid token throws an HttpException, so the application's
+ * error page (views/errors/419.lte) answers it.
  */
 class CsrfMiddleware implements MiddlewareInterface
 {
@@ -55,18 +42,20 @@ class CsrfMiddleware implements MiddlewareInterface
     protected array $except = [];
 
     /** HTTP status returned on token mismatch. */
-    protected int $failureStatus = 403;
+    protected int $failureStatus = 419;
 
-    public function __construct(private ?CsrfToken $csrf = null)
+    /** @param array<int, string> $except addresses to leave out; '/webhooks/*' covers everything below */
+    public function __construct(private readonly ?CsrfToken $csrf = null, array $except = [])
     {
+        if ($except !== []) {
+            $this->except = $except;
+        }
     }
 
     public function handle(Request $request, callable $next): Response
     {
         if ($this->shouldVerify($request) && !$this->tokensMatch($request) && !$this->isApiRequest($request)) {
-            return $request->expectsJson()
-                ? Response::json(['message' => 'CSRF token mismatch.'], $this->failureStatus)
-                : Response::make(ErrorText::translate('CSRF token mismatch.'), $this->failureStatus);
+            throw new HttpException($this->failureStatus, 'CSRF token mismatch.');
         }
 
         return $next($request);
@@ -95,15 +84,13 @@ class CsrfMiddleware implements MiddlewareInterface
      */
     protected function csrf(): CsrfToken
     {
-        if ($this->csrf === null) {
-            $csrf = app('csrf');
-            if (!$csrf instanceof CsrfToken) {
-                throw new \RuntimeException('Container entry [csrf] must be a ' . CsrfToken::class . ' instance.');
-            }
-            $this->csrf = $csrf;
+        // Not kept: in worker mode this object may serve many visitors.
+        $csrf = $this->csrf ?? app('csrf');
+        if (!$csrf instanceof CsrfToken) {
+            throw new \RuntimeException('Container entry [csrf] must be a ' . CsrfToken::class . ' instance.');
         }
 
-        return $this->csrf;
+        return $csrf;
     }
 
     /**

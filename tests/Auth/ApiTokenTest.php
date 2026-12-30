@@ -113,11 +113,11 @@ final class ApiTokenTest extends TestCase
     public function test_a_bearer_header_does_not_turn_the_csrf_check_off_for_a_session(): void
     {
         $this->withoutCsrfToken();
-        $this->post('/web')->assertStatus(403);
+        $this->post('/web')->assertStatus(419);
         $this->post('/api/orders', [], self::bearer(apiTokens()->create($this->rui, 'x')))->assertOk();
 
         $this->actingAs($this->ana);
-        $this->post('/web')->assertStatus(403);
+        $this->post('/web')->assertStatus(419);
         $this->post('/web', [], self::bearer('anything'))->assertOk()->assertJson(['id' => null]);
         $this->post('/account', [], self::bearer('anything') + ['Accept' => 'application/json'])->assertStatus(401);
     }

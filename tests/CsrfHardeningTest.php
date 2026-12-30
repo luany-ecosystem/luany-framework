@@ -6,6 +6,7 @@ use Luany\Core\Http\Request;
 use Luany\Core\Http\Response;
 use Luany\Framework\Application;
 use Luany\Framework\Contracts\SessionInterface;
+use Luany\Framework\Exceptions\HttpException;
 use Luany\Framework\Http\Middleware\CsrfMiddleware;
 use Luany\Framework\Security\CsrfToken;
 use PHPUnit\Framework\TestCase;
@@ -36,6 +37,16 @@ class CsrfHardeningTest extends TestCase
     private function run_(CsrfMiddleware $mw, Request $request): Response
     {
         return $mw->handle($request, fn () => Response::make('OK'));
+    }
+
+    private function assertRefused(Request $request): void
+    {
+        try {
+            $this->run_(new CsrfMiddleware($this->csrf), $request);
+            $this->fail('the request passed');
+        } catch (HttpException $e) {
+            $this->assertSame([419, 'CSRF token mismatch.'], [$e->getStatusCode(), $e->getMessage()]);
+        }
     }
 
     public function test_constants_follow_ecosystem_convention(): void
@@ -77,13 +88,12 @@ class CsrfHardeningTest extends TestCase
         $this->assertSame(200, $response->getStatusCode());
     }
 
-    public function test_array_token_returns_403_not_500(): void
+    public function test_array_token_is_refused_not_an_error(): void
     {
         $this->csrf->token();
 
         foreach ([['_token' => ['x']], ['csrf_token' => ['a' => 'b']], ['_token' => 123]] as $body) {
-            $response = $this->run_(new CsrfMiddleware($this->csrf), new Request('POST', '/f', body: $body));
-            $this->assertSame(403, $response->getStatusCode());
+            $this->assertRefused(new Request('POST', '/f', body: $body));
         }
     }
 
@@ -101,8 +111,7 @@ class CsrfHardeningTest extends TestCase
 
     public function test_missing_session_token_rejects(): void
     {
-        $response = $this->run_(new CsrfMiddleware($this->csrf), new Request('POST', '/f', body: ['_token' => '']));
-        $this->assertSame(403, $response->getStatusCode());
+        $this->assertRefused(new Request('POST', '/f', body: ['_token' => '']));
         $this->assertFalse($this->csrf->validate('anything'));
     }
 
@@ -110,19 +119,6 @@ class CsrfHardeningTest extends TestCase
     {
         $this->sessionData['_csrf_token'] = ['tampered'];
         $this->assertFalse($this->csrf->validate('tampered'));
-    }
-
-    public function test_json_request_gets_json_error(): void
-    {
-        $this->csrf->token();
-
-        $response = $this->run_(
-            new CsrfMiddleware($this->csrf),
-            new Request('POST', '/api', headers: ['Accept' => 'application/json'])
-        );
-
-        $this->assertSame(403, $response->getStatusCode());
-        $this->assertSame(['message' => 'CSRF token mismatch.'], json_decode($response->getBody(), true));
     }
 
     public function test_middleware_without_constructor_argument_uses_container(): void

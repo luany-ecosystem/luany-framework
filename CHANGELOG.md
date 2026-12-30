@@ -8,6 +8,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [2.0.0] — Unreleased
 
+### Added
+- **`Application::create()`** builds the application of a project from its providers and global middleware. It loads `.env` and connects the database, so `bootstrap/app.php` is one call.
+- **`Application::run()`** answers the request, or every request in worker mode, for `public/index.php`.
+- **Error pages without code:** `views/errors/{status}.lte`, then `500.lte` for any other 5xx, then `error.lte` for any status. They get `$status` and `$message`. The text of a 5xx is never given to them.
+- `new CsrfMiddleware(except: ['/webhooks/*'])` leaves addresses out, without a class of your own.
+- `DatabaseServiceProvider`, which each project had a copy of.
+
 ### Removed
 - **Portuguese in the framework.** Projects in Portuguese stay on 1.x, which `luany/pt` requires.
   - Rule names such as `obrigatorio` and `texto` (`Validator::PORTUGUESE_RULES`): they are now unknown rules and throw, never pass in silence.
@@ -15,6 +22,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - The template syntax setting: `app.syntax`, `LUANY_SYNTAX` and `Kernel::templateSyntax()`.
 
 ### Changed
+- **An expired form answers 419**, not 403, and it and an invalid signed link (403) go through the error pages: `CsrfMiddleware` and `ValidateSignature` throw an `HttpException` where they used to answer with a line of text. JSON clients get the same body as before.
+- **The Kernel protects forms by default:** its global middleware are live reload and CSRF. A Kernel class with its own `$middleware` keeps its list, and `Kernel::useMiddleware([...])` replaces it. A Kernel without a list had no CSRF protection.
+- When a global middleware throws, the ones before it still handle the response, so an expired form keeps the CORS and security headers they add.
+- Logging in works with luany/database 2.0. The model in `config/auth.php` needs `query()`, which every luany/database model has.
+- `Handler` is no longer abstract: without a handler of its own, an application uses it. An error is logged as `DomainException: …`, without "Unhandled".
 - `format_date()` in Portuguese uses the intl extension, like every language other than English. Without it, dates are in English.
 
 ## [1.23.0] — 2026-12-30

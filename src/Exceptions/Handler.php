@@ -12,7 +12,11 @@ use Luany\Framework\Support\ErrorText;
  *
  * Base exception handler for Luany applications.
  *
- * Override in app/Exceptions/Handler.php:
+ * Error pages are the views of the application: views/errors/{status}.lte,
+ * then errors/500.lte for any other 5xx, then errors/error.lte for any status.
+ * They get $status and $message. With no view, a minimal page.
+ *
+ * To change more, extend it and pass the class to Application::create(handler: …):
  *   - report() → send to Sentry, Slack, log file, etc.
  *   - render() → return custom Response per exception type
  *
@@ -27,7 +31,7 @@ use Luany\Framework\Support\ErrorText;
  *
  * Requests that expect JSON are rendered with renderJson() instead of render().
  */
-abstract class Handler
+class Handler
 {
     /**
      * luany/database's "no row matched" exception. Referenced by name so the
@@ -108,6 +112,11 @@ abstract class Handler
         $status  = $this->statusCodeFor($e);
         $headers = $this->headersFor($e);
 
+        $page = $status >= 500 && $this->debug ? null : $this->errorView($e, $status);
+        if ($page !== null) {
+            return Response::make($page, $status)->withHeaders(['Content-Type' => 'text/html; charset=UTF-8'] + $headers);
+        }
+
         if ($status >= 500) {
             $response = $this->debug
                 ? Response::make($this->debugPage($e), $status)
@@ -118,6 +127,37 @@ abstract class Handler
 
         return Response::make($this->httpErrorPage($e, $status), $status)
             ->withHeaders(['Content-Type' => 'text/html; charset=UTF-8'] + $headers);
+    }
+
+    /** The application's view for this error, rendered; null when it has none. */
+    private function errorView(\Throwable $e, int $status): ?string
+    {
+        try {
+            $app  = \Luany\Framework\Application::getInstance();
+            $view = $app->bound('view') ? $app->make('view') : null;
+            if (!$view instanceof \Luany\Lte\Engine) {
+                return null;
+            }
+            foreach (["errors.{$status}", $status >= 500 ? 'errors.500' : null, 'errors.error'] as $name) {
+                if ($name !== null && $view->findView($name) !== null) {
+                    return $view->render($name, ['status' => $status, 'message' => $this->publicMessage($e, $status)]);
+                }
+            }
+        } catch (\Throwable $broken) {
+            $this->report($broken); // the visitor gets the minimal page
+        }
+
+        return null;
+    }
+
+    /** What a visitor may read. The text of a 5xx can hold internal details, even from abort(). */
+    private function publicMessage(\Throwable $e, int $status): string
+    {
+        return ErrorText::translate(match (true) {
+            $status >= 500              => 'Server Error',
+            $e instanceof HttpException => $e->getMessage(),
+            default                     => (new HttpException($status))->getMessage(),
+        });
     }
 
     /**
@@ -192,15 +232,7 @@ abstract class Handler
      */
     protected function httpErrorPage(\Throwable $e, int $status): string
     {
-        $message = $e instanceof HttpException
-            ? $e->getMessage()
-            : (new HttpException($status))->getMessage();
-
-        return sprintf(
-            '<h1>%d — %s</h1>',
-            $status,
-            self::escape(ErrorText::translate($message))
-        );
+        return sprintf('<h1>%d — %s</h1>', $status, self::escape($this->publicMessage($e, $status)));
     }
 
     private static function escape(string $text): string
@@ -243,8 +275,6 @@ abstract class Handler
         $shortName = end($parts);
         $namespace = implode('\\', array_slice($parts, 0, -1));
 
-        // Placeholder SVG — replace <svg>…</svg> with the real Luany icon
-        // Ícone oficial do Luany
         // Loaded only when a debug page is rendered (the traced logo is ~320 KB).
         $iconSvg = trim((string) @file_get_contents(__DIR__ . '/resources/luany-icon.svg'));
 

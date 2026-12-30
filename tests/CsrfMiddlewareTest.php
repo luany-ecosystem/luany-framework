@@ -5,6 +5,7 @@ namespace Luany\Framework\Tests;
 use Luany\Core\Http\Request;
 use Luany\Core\Http\Response;
 use Luany\Framework\Contracts\SessionInterface;
+use Luany\Framework\Exceptions\HttpException;
 use Luany\Framework\Http\Middleware\CsrfMiddleware;
 use Luany\Framework\Security\CsrfToken;
 use PHPUnit\Framework\TestCase;
@@ -68,13 +69,12 @@ class CsrfMiddlewareTest extends TestCase
 
     // ── POST requests require token ──────────────────────────────────────────
 
-    public function testPostWithoutTokenReturns403(): void
+    public function testPostWithoutTokenIsRefused(): void
     {
         $this->csrf->token(); // generate a session token
         $request = new Request('POST', '/submit');
-        $response = $this->middleware->handle($request, $this->nextHandler());
-
-        $this->assertSame(403, $response->getStatusCode());
+        $this->expectExceptionObject(new HttpException(419, 'CSRF token mismatch.'));
+        $this->middleware->handle($request, $this->nextHandler());
     }
 
     public function testPostWithValidTokenInBodyPasses(): void
@@ -86,13 +86,12 @@ class CsrfMiddlewareTest extends TestCase
         $this->assertSame(200, $response->getStatusCode());
     }
 
-    public function testPostWithInvalidTokenReturns403(): void
+    public function testPostWithInvalidTokenIsRefused(): void
     {
         $this->csrf->token();
         $request = new Request('POST', '/submit', body: ['_token' => 'wrong']);
-        $response = $this->middleware->handle($request, $this->nextHandler());
-
-        $this->assertSame(403, $response->getStatusCode());
+        $this->expectExceptionObject(new HttpException(419, 'CSRF token mismatch.'));
+        $this->middleware->handle($request, $this->nextHandler());
     }
 
     public function testPostWithValidTokenInHeaderPasses(): void
@@ -106,13 +105,12 @@ class CsrfMiddlewareTest extends TestCase
 
     // ── PUT, PATCH, DELETE ───────────────────────────────────────────────────
 
-    public function testPutWithoutTokenReturns403(): void
+    public function testPutWithoutTokenIsRefused(): void
     {
         $this->csrf->token();
         $request = new Request('PUT', '/resource/1');
-        $response = $this->middleware->handle($request, $this->nextHandler());
-
-        $this->assertSame(403, $response->getStatusCode());
+        $this->expectExceptionObject(new HttpException(419, 'CSRF token mismatch.'));
+        $this->middleware->handle($request, $this->nextHandler());
     }
 
     public function testDeleteWithValidTokenPasses(): void
@@ -152,6 +150,15 @@ class CsrfMiddlewareTest extends TestCase
         $this->assertSame(200, $response->getStatusCode());
     }
 
+    public function testAddressesToLeaveOutCanBeGivenToTheConstructor(): void
+    {
+        $middleware = new CsrfMiddleware($this->csrf, except: ['/webhooks/*']);
+        $this->assertSame(200, $middleware->handle(new Request('POST', '/webhooks/stripe'), $this->nextHandler())->getStatusCode());
+
+        $this->expectException(HttpException::class);
+        $middleware->handle(new Request('POST', '/submit'), $this->nextHandler());
+    }
+
     public function testNonExcludedUriStillRequiresToken(): void
     {
         $middleware = new class($this->csrf) extends CsrfMiddleware {
@@ -160,8 +167,7 @@ class CsrfMiddlewareTest extends TestCase
 
         $this->csrf->token();
         $request = new Request('POST', '/submit');
-        $response = $middleware->handle($request, $this->nextHandler());
-
-        $this->assertSame(403, $response->getStatusCode());
+        $this->expectExceptionObject(new HttpException(419, 'CSRF token mismatch.'));
+        $middleware->handle($request, $this->nextHandler());
     }
 }

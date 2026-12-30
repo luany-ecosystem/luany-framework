@@ -140,7 +140,7 @@ class PostController
 ### Service Provider lifecycle
 
 ```php
-$app->register(new DatabaseServiceProvider());
+$app->register(new PaymentsServiceProvider());
 // register() calls provider->register() immediately
 // boot() is deferred until $app->bootProviders() (called by Kernel)
 ```
@@ -166,14 +166,11 @@ The Kernel orchestrates the full HTTP request lifecycle.
 
 ```php
 // public/index.php
-$app    = new Application(__DIR__ . '/..');
-$kernel = $app->make(Kernel::class);
-$kernel->boot();
-$request  = Request::fromGlobals();
-$response = $kernel->handle($request);
-$response->send();
-$kernel->terminate($request, $response);
+(require dirname(__DIR__) . '/bootstrap/app.php')->run();
 ```
+
+`run()` boots the Kernel, handles the request, sends the response and calls
+`terminate()`. As a FrankenPHP worker it does so for every request, booting once.
 
 ### Boot sequence
 
@@ -209,17 +206,14 @@ provider (`Route::model()` bindings are cached).
 
 ### Global middleware
 
-Override in your application kernel:
+List it in `bootstrap/app.php`:
 
 ```php
-// app/Http/Kernel.php
-class Kernel extends \Luany\Framework\Http\Kernel
-{
-    protected array $middleware = [
-        \Luany\Framework\Http\Middleware\LocaleMiddleware::class,
-        \Luany\Framework\Http\Middleware\CsrfMiddleware::class,
-    ];
-}
+return Application::create(
+    basePath: dirname(__DIR__),
+    providers: [App\Providers\AppServiceProvider::class],
+    middleware: [LocaleMiddleware::class, CsrfMiddleware::class],
+);
 ```
 
 Middleware runs on every request, before routing. Entries are resolved through
@@ -492,7 +486,7 @@ validate($request->body(), [
 ```
 
 The Kernel wires these rules to the application database automatically when a
-`db` binding (PDO) exists — the skeleton's `DatabaseServiceProvider` registers it.
+`db` binding (PDO) exists, as in every application made with `Application::create()`.
 Nothing is queried until a rule runs. Table and column names in rules are
 validated and quoted; values are always bound.
 
@@ -537,18 +531,14 @@ In forms:
 </form>
 ```
 
-Register `Luany\Framework\Http\Middleware\CsrfMiddleware` in the Kernel's
-`$middleware` (or as route middleware). It validates `POST`, `PUT`, `PATCH`,
-`DELETE` and skips `GET`, `HEAD`, `OPTIONS`. On mismatch it returns `403`
-(JSON `{"message": "CSRF token mismatch."}` for JSON requests); non-string
-input such as `_token[]=x` is treated as missing, never a 500.
+`Luany\Framework\Http\Middleware\CsrfMiddleware` is in the global middleware of a
+new project. It validates `POST`, `PUT`, `PATCH`, `DELETE` and skips `GET`, `HEAD`,
+`OPTIONS`. On mismatch the answer is the error page for `419` (JSON
+`{"message": "CSRF token mismatch."}` for JSON requests); non-string input such as
+`_token[]=x` is treated as missing, never a 500. To leave addresses out:
 
 ```php
-class VerifyCsrfToken extends \Luany\Framework\Http\Middleware\CsrfMiddleware
-{
-    protected array $except = ['/webhooks/*'];
-    protected int $failureStatus = 419;   // optional
-}
+new CsrfMiddleware(except: ['/webhooks/*'])   // in bootstrap/app.php
 ```
 
 ---
@@ -569,6 +559,13 @@ abort(429, 'Slow down', ['Retry-After' => '60']);
 Throws `HttpException` which the Kernel converts to the matching status. The
 message is HTML-escaped (safe with user input); JSON requests get `{"message": …}`.
 
+### Error pages
+
+Write the view and it is used: `views/errors/404.lte`, `419.lte`… For a 5xx without
+its own view, `500.lte`; for any other status, `error.lte`. They get `$status` and
+`$message`; for a 5xx, `$message` is always "Server Error". In debug mode a 5xx
+shows the debug page.
+
 ### Custom handler
 
 ```php
@@ -585,13 +582,7 @@ class Handler extends \Luany\Framework\Exceptions\Handler
 }
 ```
 
-Register in a service provider:
-
-```php
-$app->singleton(\Luany\Framework\Exceptions\Handler::class, fn() => new Handler(
-    debug: (bool) env('APP_DEBUG', false)
-));
-```
+Pass it in `bootstrap/app.php`: `Application::create(…, handler: App\Exceptions\Handler::class)`.
 
 The base `Handler::render()` keeps HTTP statuses: `HttpException` → its status,
 `RouteNotFoundException` → 404, `MethodNotAllowedException` → 405 (with `Allow`),
@@ -662,16 +653,11 @@ Service providers are the recommended way to register application bindings.
 use Luany\Framework\ServiceProvider;
 use Luany\Framework\Contracts\ApplicationInterface;
 
-class DatabaseServiceProvider extends ServiceProvider
+class PaymentsServiceProvider extends ServiceProvider
 {
     public function register(ApplicationInterface $app): void
     {
-        $app->singleton('db', fn() => new Connection(
-            host:     env('DB_HOST', '127.0.0.1'),
-            database: env('DB_NAME', 'luany'),
-            username: env('DB_USER', 'root'),
-            password: env('DB_PASS', ''),
-        ));
+        $app->singleton(PaymentGateway::class, fn () => new PaymentGateway(env('PAYMENTS_KEY')));
     }
 
     public function boot(ApplicationInterface $app): void
@@ -682,11 +668,9 @@ class DatabaseServiceProvider extends ServiceProvider
 }
 ```
 
-Register in `bootstrap/app.php`:
-
-```php
-$app->register(new DatabaseServiceProvider());
-```
+List it in `providers`, in `bootstrap/app.php`. The database needs none: with
+luany/database installed, `Application::create()` connects the one in `.env`.
+To use another connection, bind `connection` in a provider.
 ---
 
 ## 12. Localisation

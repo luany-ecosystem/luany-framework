@@ -109,10 +109,13 @@ class LazySessionTest extends TestCase
     public function test_a_post_without_a_session_still_fails_csrf(): void
     {
         $session  = $this->session();
-        $response = (new CsrfMiddleware(new CsrfToken($session)))
-            ->handle(new Request('POST', '/f', body: ['_token' => 'forged']), fn () => Response::make('ok'));
-
-        $this->assertSame(403, $response->getStatusCode());
+        try {
+            (new CsrfMiddleware(new CsrfToken($session)))
+                ->handle(new Request('POST', '/f', body: ['_token' => 'forged']), fn () => Response::make('ok'));
+            $this->fail('the request passed');
+        } catch (\Luany\Framework\Exceptions\HttpException $e) {
+            $this->assertSame(419, $e->getStatusCode());
+        }
         $this->assertFalse($session->isStarted());
     }
 

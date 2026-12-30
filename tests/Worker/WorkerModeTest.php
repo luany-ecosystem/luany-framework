@@ -96,7 +96,11 @@ PHP);
         Env::reset();
         Route::reset();
         $app = new Application($this->base);
-        $app->singleton(Kernel::class, fn (Application $app) => new Kernel($app));
+        $app->singleton(Kernel::class, function (Application $app): Kernel {
+            $kernel = new Kernel($app);
+            $kernel->useMiddleware([]);
+            return $kernel;
+        });
 
         return $app;
     }

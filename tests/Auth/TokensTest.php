@@ -215,9 +215,12 @@ class TokensTest extends TestCase
         $this->assertSame('ok', $ok->getBody());
         $this->assertSame('no-referrer', $ok->getHeaders()['Referrer-Policy'] ?? null);
 
-        $bad = $middleware->handle(new Request('GET', '/email/verify', ['id' => '2'] + $query), $next);
-        $this->assertSame(403, $bad->getStatusCode());
-        $this->assertSame('no-referrer', $bad->getHeaders()['Referrer-Policy'] ?? null);
+        try {
+            $middleware->handle(new Request('GET', '/email/verify', ['id' => '2'] + $query), $next);
+            $this->fail('a changed link passed');
+        } catch (\Luany\Framework\Exceptions\HttpException $bad) {
+            $this->assertSame([403, ['Referrer-Policy' => 'no-referrer']], [$bad->getStatusCode(), $bad->getHeaders()]);
+        }
     }
 
     public function test_short_app_key_is_refused(): void

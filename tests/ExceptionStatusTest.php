@@ -146,7 +146,7 @@ class ExceptionStatusTest extends TestCase
         $response = $kernel->handle(new Request('GET', '/abort'));
 
         $this->assertSame(403, $response->getStatusCode());
-        $this->assertSame('&lt;b onclick=&quot;x&quot;&gt;no&lt;/b&gt;', $response->getBody());
+        $this->assertSame('<h1>403 — &lt;b onclick=&quot;x&quot;&gt;no&lt;/b&gt;</h1>', $response->getBody());
     }
 
     public function test_abort_with_headers(): void
@@ -280,7 +280,7 @@ class ExceptionStatusTest extends TestCase
         $this->assertSame('{"message":"missing"}', $response->getBody());
     }
 
-    public function test_abort_without_handler_keeps_builtin_response(): void
+    public function test_abort_without_a_handler_of_the_application(): void
     {
         $kernel = new TestKernel($this->app);
         $kernel->boot();
@@ -289,6 +289,6 @@ class ExceptionStatusTest extends TestCase
         $response = $kernel->handle(new Request('GET', '/gone'));
 
         $this->assertSame(410, $response->getStatusCode());
-        $this->assertSame('&lt;b&gt;gone&lt;/b&gt;', $response->getBody());
+        $this->assertSame('<h1>410 — &lt;b&gt;gone&lt;/b&gt;</h1>', $response->getBody());
     }
 }
