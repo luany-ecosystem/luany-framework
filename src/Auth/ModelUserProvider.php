@@ -4,7 +4,7 @@ namespace Luany\Framework\Auth;
 
 /**
  * Users from a luany/database model (default App\Models\User):
- * find($id), firstWhere('email = ?', [...]), the `password` attribute.
+ * find($id), query()->where('email', '=', …)->first(), the `password` attribute.
  */
 class ModelUserProvider implements UserProvider
 {
@@ -31,8 +31,7 @@ class ModelUserProvider implements UserProvider
             return null;
         }
 
-        $conditions = [];
-        $bindings   = [];
+        $query = $this->call('query');
         foreach ($credentials as $column => $value) {
             if (!is_string($column) || preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $column) !== 1) {
                 throw new \InvalidArgumentException("Invalid credential column [{$column}].");
@@ -40,11 +39,10 @@ class ModelUserProvider implements UserProvider
             if (!is_scalar($value)) {
                 return null; // email[]=… never matches
             }
-            $conditions[] = "{$column} = ?";
-            $bindings[]   = $value;
+            $query = $query->where($column, '=', $value);
         }
 
-        $user = $this->call('firstWhere', implode(' AND ', $conditions), $bindings);
+        $user = $query->first();
 
         return is_object($user) ? $user : null;
     }
